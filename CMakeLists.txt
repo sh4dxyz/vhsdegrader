@@ -52,6 +52,7 @@ target_compile_definitions(NATCOM PUBLIC
 target_link_libraries(NATCOM
     PRIVATE
         NatcomAssets
+        juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_basics
     PUBLIC
