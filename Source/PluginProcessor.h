@@ -38,7 +38,7 @@ public:
 
 private:
     pdefs::Reader reader;
-    int currentProgram = 0;
+    int currentProgram = 1;
     juce::AudioBuffer<float> monoScratch;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NatcomProcessor)
 };

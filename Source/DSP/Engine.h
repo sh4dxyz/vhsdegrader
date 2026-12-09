@@ -69,6 +69,10 @@ inline float engineSymbolRate (int engine, float bps, int model, int bitsPerSymb
         default:       return bps / (float) bitsPerSymbol;
     }
 }
+// SOURCE: tells the processor what kind of material it is chewing, so the sub-bass / transients are treated sensibly.
+// These are the *automatic* LOW KEEP (Hz) and PUNCH amounts used while the manual LOW KEEP / PUNCH controls are at OFF / 0.
+inline float sourceKeepHz (int src) { static const float k[6] = { 0.0f, 0.0f, 110.0f, 0.0f, 70.0f, 0.0f }; return k[std::max (0, std::min (5, src))]; }   // VOCAL DRUMS BASS SYNTH GUITAR MIX
+inline float sourcePunch  (int src) { static const float k[6] = { 0.0f, 0.30f, 0.10f, 0.0f, 0.10f, 0.0f }; return k[std::max (0, std::min (5, src))]; }
 inline int orderLevels (int idx) { static const int L[6] = { 2, 8, 4, 6, 8, 16 }; return L[std::max (0, std::min (5, idx))]; }
 inline int orderBits (int idx) { static const int B[6] = { 2, 3, 4, 5, 6, 8 }; return B[std::max (0, std::min (5, idx))]; }
 inline int orderM (int idx) { static const int M[6] = { 4, 8, 16, 32, 64, 256 }; return M[std::max (0, std::min (5, idx))]; }
@@ -84,7 +88,7 @@ struct Params
     int engine = kV32bis; float speed = 14400.0f; bool qamAny = true; int model = 0;
     bool sync = false; int syncDiv = 3; float chance = 0.5f; int action = kActDrop; bool autoRetrain = true, sound = true, retrain = false;
     float hiss = 0, impulse = 0, echo = 0, echoCxl = 1.0f, drift = 0, jitter = 0, clockPpm = 0, line = 1.0f, eqAdapt = 1.0f, monitor = 0, weather = 0, wxSpeed = 0.3f;
-    float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.55f;
+    float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
     int codec = kAuto, adpcmBits = 4; bool correction = true; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
 };
 
@@ -339,6 +343,7 @@ private:
     // runtime derived
     int engine = kV32bis, codecId = kG726, dubs = 1, fifoPrefill = 64, fifoLimit = 128;
     float fc = 8000.0f, txStep = 0.18f, rxStep = 0.18f;
+    float effPunch = 0.0f; bool lineBypass = false;
     int cachedLineModel = -1; float modelHi = 3700.0f, evtScale = 1.0f;
     float echoGain = 0, echoDelay = 0.2f, hissAmt = 0, impRate = 0, impAmp = 0;
     bool modemOn = true, bandActive = false, keepActive = false, vaporOn = false;
@@ -360,7 +365,8 @@ private:
         if (engine == kDirect) rate = clampf (p.speed < 1000.0f ? 4000.0f : std::min (22050.0f, std::max (4000.0f, p.speed * 0.5f)), 4000.0f, 22050.0f);
         if (engine == kStream) { static const float sr[5] = { 8000.0f, 11025.0f, 16000.0f, 22050.0f, 11025.0f }; rate = sr[std::max (0, std::min (4, p.model))]; }
         const float forced = (p.codec != kAuto || engine == kDirect) ? codecForcedRate (codecId) : codecForcedRate (codecId);
-        if (forced > 0.0f && engine != kQam && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
+        if (engine == kDirect && p.speed >= 50000.0f) rate = fs;   // DIRECT at maximum speed = full host sample rate (transparent path)
+        if (forced > 0.0f && engine != kQam && !(engine == kDirect && p.speed >= 50000.0f) && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
         fc = std::min (rate, fs);
         dubs = std::max (1, std::min (4, p.dubs));
         const int bits = p.codec == kAuto ? ei.adpcmBits : p.adpcmBits;
@@ -502,6 +508,7 @@ private:
         impAmp = std::sqrt (p.impulse) * 0.7f;
         // update line filters when needed
         const float lineAmt = clampf (p.line, 0.0f, 1.0f);
+        lineBypass = lineAmt < 0.004f;
         const EngineInfo& ei = engineInfo (engine);
         {
             const int mdl = std::max (0, std::min (4, p.model));
@@ -521,7 +528,8 @@ private:
             for (auto& ch : chan) { ch.lineLp.lowpass (fc, hiEff); ch.lineHp.highpass (fc, loEff); }
         }
         // band split / low keep
-        const float keepHz = p.lowKeep > 0.5f ? p.lowKeep : 0.0f;
+        const float keepHz = p.lowKeep > 0.5f ? p.lowKeep : sourceKeepHz (p.source);
+        effPunch = std::max (p.punch, sourcePunch (p.source));
         const float lo = std::max (p.loHz, keepHz), hi = p.hiHz;
         bandActive = (lo > 26.0f) || (hi < 19000.0f);
         if (std::fabs (lo - cachedLo) > 0.5f || std::fabs (hi - cachedHi) > 1.0f)
@@ -776,11 +784,11 @@ private:
         wet += hs;
 
         // punch: let dry transients through
-        if (p.punch > 0.001f)
+        if (effPunch > 0.001f)
         {
             const float a = std::fabs (x);
             ch.punchFast += 0.25f * (a - ch.punchFast); ch.punchSlow += 0.003f * (a - ch.punchSlow);
-            const float g = clampf ((ch.punchFast - ch.punchSlow * 1.2f) / (ch.punchSlow + 0.02f), 0.0f, 1.0f) * p.punch;
+            const float g = clampf ((ch.punchFast - ch.punchSlow * 1.2f) / (ch.punchSlow + 0.02f), 0.0f, 1.0f) * effPunch;
             wet = wet * (1.0f - g) + dryD * g;
         }
 
@@ -957,8 +965,7 @@ private:
         }
         y = mediaTick (ch, ci, y, p);
         // line filter
-        y = ch.lineHp.tick (y);
-        y = ch.lineLp.tick (y);
+        if (!lineBypass) { y = ch.lineHp.tick (y); y = ch.lineLp.tick (y); }
         return y;
     }
 

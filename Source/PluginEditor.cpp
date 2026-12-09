@@ -193,7 +193,7 @@ void NatcomContent::build()
     // ---- OUTPUT
     addStripe (ids::ingain, 772, 327, 112); addStripe (ids::outgain, 772, 345, 112);
     addItems (ids::conceal, choices::conceal, 768.0f, 413.0f, 4.0f);
-    addStripe (ids::freeze, 760, 431, 124); addStripe (ids::dubs, 760, 447, 124); addStripe (ids::tone, 760, 464, 124); addStripe (ids::width, 760, 480, 124); addStripe (ids::vapor, 760, 496, 124);
+    addStripe (ids::freeze, 760, 436, 124); addStripe (ids::dubs, 760, 456, 124); addStripe (ids::tone, 760, 476, 124); addStripe (ids::width, 760, 496, 124);
 
     // ---- hardware
     { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::bypass); w.label = "BYPASS"; w.r = { 16, 574, 50, 46 }; widgets.push_back (w); }
@@ -328,8 +328,7 @@ void NatcomContent::paintStatic (Graphics& g)
     drawText (g, "CHANCE", 172, 478, 10.5f, dim); drawText (g, "ACTION", 270, 478, 10.5f, dim); drawText (g, "SOUND", 268, 499, 10.5f, dim);
     drawText (g, "ADPCM", 406, 428, 10.5f, dim); drawText (g, "LO CUT", 406, 452, 10.5f, dim); drawText (g, "HI CUT", 538, 452, 10.5f, dim); drawText (g, "CORRUPT", 406, 498, 10.5f, dim);
     drawText (g, "IN GAIN", 706, 327, 10.5f, dim); drawText (g, "OUT GAIN", 706, 345, 10.5f, dim); drawText (g, "CONCEAL", 706, 413, 10.5f, dim);
-    drawText (g, "FREEZE", 706, 431, 10.5f, dim); drawText (g, "DUBS", 706, 447, 10.5f, dim); drawText (g, "TONE", 706, 464, 10.5f, dim); drawText (g, "WIDTH", 706, 480, 10.5f, dim);
-    drawText (g, "VAPOR", 706, 496, 10.5f, col (P.accent2));
+    drawText (g, "FREEZE", 706, 436, 10.5f, dim); drawText (g, "DUBS", 706, 456, 10.5f, dim); drawText (g, "TONE", 706, 476, 10.5f, dim); drawText (g, "WIDTH", 706, 496, 10.5f, dim);
     // ---- hardware engravings
     const auto ink = Colour (0xff3b3249);
     auto rule = [&] (float cx, float y, float halfW, const String& t)
@@ -364,14 +363,17 @@ void NatcomContent::paintStripe (Graphics& g, const Widget& w)
     g.setColour (col (P.text)); g.fillRect (w.track.getX () + v * (w.track.getWidth () - 2.0f), w.track.getY () - 2.0f, 2.0f, w.track.getHeight () + 4.0f);
 }
 
+static int indexOf2 (NatcomProcessor& proc, const String& id) { auto* p = proc.apvts.getParameter (id); return p ? (int) std::lround (p->convertFrom0to1 (p->getValue())) : 0; }
+
 static String stripeText (NatcomProcessor& proc, const String& id, float real)
 {
-    if (id == ids::lowkeep) return real < 1.0f ? "OFF" : String (roundToInt (real));
+    if (id == ids::lowkeep) return real >= 1.0f ? String (roundToInt (real)) : (natcom::sourceKeepHz (indexOf2 (proc, ids::source)) > 0.0f ? String ("AUTO") : String ("OFF"));
     if (id == ids::locut)   return real <= 21.0f ? "OFF" : String (roundToInt (real));
     if (id == ids::hicut)   return real >= 19900.0f ? "OFF" : (real >= 1000.0f ? String (real / 1000.0f, 1) + "K" : String (roundToInt (real)));
     if (id == ids::dubs)    return "X" + String (roundToInt (real));
     if (id == ids::tone)    return std::abs (real) < 0.03f ? String ("FLAT") : String (real > 0 ? "+" : "") + String (real * 6.0f, 1);
-    if (id == ids::punch || id == ids::freeze || id == ids::vapor) return String (roundToInt (real * 100.0f)) + "%";
+    if (id == ids::punch)   return real > 0.005f ? String (roundToInt (real * 100.0f)) + "%" : (natcom::sourcePunch (indexOf2 (proc, ids::source)) > 0.0f ? String ("AUTO") : String ("0%"));
+    if (id == ids::freeze)  return String (roundToInt (real * 100.0f)) + "%";
     if (id == ids::width)   return String (roundToInt (real * 100.0f)) + "%";
     if (auto* p = proc.apvts.getParameter (id)) return p->getText (p->convertTo0to1 (real), 0);
     return {};
@@ -456,7 +458,7 @@ void NatcomContent::paintWidgets (Graphics& g)
                 paintStripe (g, w);
                 const String t = stripeText (proc, w.prm->paramID, realOf (w.prm));
                 const float vdx = (w.prm->paramID == ids::locut || w.prm->paramID == ids::hicut) ? 24.0f : 52.0f;
-                drawText (g, t, w.r.getRight() + vdx, w.r.getCentreY(), 11.0f, (t == "OFF" || t == "FLAT") ? dim : text, Justification::centredRight, 56.0f);
+                drawText (g, t, w.r.getRight() + vdx, w.r.getCentreY(), 11.0f, (t == "OFF" || t == "FLAT") ? dim : (t == "AUTO" ? accent : text), Justification::centredRight, 56.0f);
                 break;
             }
             case Kind::Toggle:

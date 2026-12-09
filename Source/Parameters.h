@@ -16,7 +16,7 @@ NATCOM_ID (sound, "sound") NATCOM_ID (retrain, "retrain")
 NATCOM_ID (hiss, "hiss") NATCOM_ID (impulse, "impulse") NATCOM_ID (echo, "echo") NATCOM_ID (echocxl, "echocxl") NATCOM_ID (drift, "drift") NATCOM_ID (jitter, "jitter")
 NATCOM_ID (clockppm, "clockppm") NATCOM_ID (line, "line") NATCOM_ID (eqadapt, "eqadapt") NATCOM_ID (monitor, "monitor") NATCOM_ID (weather, "weather") NATCOM_ID (wxspeed, "wxspeed")
 NATCOM_ID (ingain, "ingain") NATCOM_ID (outgain, "outgain") NATCOM_ID (conceal, "conceal") NATCOM_ID (freeze, "freeze") NATCOM_ID (dubs, "dubs")
-NATCOM_ID (tone, "tone") NATCOM_ID (width, "width") NATCOM_ID (vapor, "vapor")
+NATCOM_ID (tone, "tone") NATCOM_ID (width, "width")
 NATCOM_ID (codec, "codec") NATCOM_ID (adpcm, "adpcm") NATCOM_ID (correction, "correction") NATCOM_ID (locut, "locut") NATCOM_ID (hicut, "hicut")
 NATCOM_ID (phone, "phone") NATCOM_ID (corrupt, "corrupt")
 #undef NATCOM_ID
@@ -116,7 +116,6 @@ inline Layout createLayout()
     addC (ids::conceal, "Conceal", choices::conceal, 0); addF (ids::freeze, "Freeze", 0, 1, 0, pct);
     l.add (std::make_unique<juce::AudioParameterInt> (pid (ids::dubs), "Dubs", 1, 4, 1));
     addF (ids::tone, "Tone", -1, 1, 0); addF (ids::width, "Width", 0, 2, 1, [] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; });
-    addF (ids::vapor, "Vapor", 0, 1, 0.55f, pct);
 
     addC (ids::codec, "Codec", choices::codec, 0); addC (ids::adpcm, "ADPCM Bits", choices::adpcm, 2); addB (ids::correction, "Correction", true);
     l.add (std::make_unique<juce::AudioParameterFloat> (pid (ids::locut), "Lo Cut", logRange (20.0f, 2000.0f), 20.0f));
@@ -133,7 +132,7 @@ struct Reader
         const juce::String all[] = { ids::bypass, ids::drop, ids::hold, ids::noise, ids::biterr, ids::snap, ids::baud, ids::rotate, ids::order, ids::connection, ids::mix,
             ids::source, ids::lowkeep, ids::punch, ids::band, ids::lohz, ids::hihz, ids::engine, ids::speed, ids::model, ids::qamany, ids::sync, ids::syncdiv, ids::chance,
             ids::action, ids::autoretrain, ids::sound, ids::retrain, ids::hiss, ids::impulse, ids::echo, ids::echocxl, ids::drift, ids::jitter, ids::clockppm, ids::line,
-            ids::eqadapt, ids::monitor, ids::weather, ids::wxspeed, ids::ingain, ids::outgain, ids::conceal, ids::freeze, ids::dubs, ids::tone, ids::width, ids::vapor,
+            ids::eqadapt, ids::monitor, ids::weather, ids::wxspeed, ids::ingain, ids::outgain, ids::conceal, ids::freeze, ids::dubs, ids::tone, ids::width,
             ids::codec, ids::adpcm, ids::correction, ids::locut, ids::hicut, ids::phone, ids::corrupt };
         for (auto& s : all) raw[s] = a.getRawParameterValue (s);
     }
@@ -156,7 +155,7 @@ struct Reader
         p.hiss = f (ids::hiss); p.impulse = f (ids::impulse); p.echo = f (ids::echo); p.echoCxl = f (ids::echocxl); p.drift = f (ids::drift); p.jitter = f (ids::jitter);
         p.clockPpm = f (ids::clockppm); p.line = f (ids::line); p.eqAdapt = f (ids::eqadapt); p.monitor = f (ids::monitor); p.weather = f (ids::weather); p.wxSpeed = f (ids::wxspeed);
         p.inGainDb = f (ids::ingain); p.outGainDb = f (ids::outgain); p.conceal = i (ids::conceal); p.freeze = f (ids::freeze); p.dubs = i (ids::dubs);
-        p.tone = f (ids::tone); p.width = f (ids::width); p.vapor = f (ids::vapor);
+        p.tone = f (ids::tone); p.width = f (ids::width);
         p.codec = i (ids::codec); p.adpcmBits = 2 + i (ids::adpcm); p.correction = b (ids::correction); p.loCut = f (ids::locut); p.hiCut = f (ids::hicut);
         p.phone = b (ids::phone); p.corrupt = i (ids::corrupt);
         return p;
