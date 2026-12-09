@@ -12,11 +12,11 @@ inline const std::vector<Preset>& all()
     using namespace natcom;
     static const std::vector<Preset> p = {
         { "CONNECT 14400",          { } },   // plain defaults
-        { "VAPOR DIAL-UP",          { {"engine", kV34}, {"speed", 11}, {"order", 4}, {"vapor", 0.9f}, {"snap", 0.45f}, {"noise", 0.08f}, {"echo", 0.18f}, {"echocxl", 0.2f}, {"drift", 1.5f}, {"tone", -0.25f}, {"width", 1.4f}, {"connection", 0.9f} } },
-        { "PACKET LOSS 33.6K",      { {"engine", kV34}, {"speed", 11}, {"codec", 2}, {"adpcm", 2}, {"connection", 0.42f}, {"biterr", 0.35f}, {"noise", 0.25f}, {"corrupt", 0} } },
+        { "VAPOR DIAL-UP",          { {"engine", kV34}, {"speed", 13}, {"order", 4}, {"vapor", 0.9f}, {"snap", 0.45f}, {"noise", 0.08f}, {"echo", 0.18f}, {"echocxl", 0.2f}, {"drift", 1.5f}, {"tone", -0.25f}, {"width", 1.4f}, {"connection", 0.9f} } },
+        { "PACKET LOSS 33.6K",      { {"engine", kV34}, {"speed", 13}, {"codec", 2}, {"adpcm", 2}, {"connection", 0.42f}, {"biterr", 0.35f}, {"noise", 0.25f}, {"corrupt", 0} } },
         { "4-QAM GRIT",             { {"engine", kV34}, {"order", 0}, {"snap", 1.0f}, {"baud", 0.65f}, {"qamany", 1}, {"mix", 0.85f}, {"punch", 0.35f} } },
         { "2400 BAUD SPY",          { {"engine", kV22bis}, {"speed", 2}, {"codec", 1}, {"source", 0}, {"order", 2}, {"noise", 0.18f}, {"vapor", 0.35f} } },
-        { "V.32BIS BAD LINE",       { {"engine", kV32bis}, {"speed", 6}, {"codec", 2}, {"adpcm", 0}, {"connection", 0.5f}, {"noise", 0.35f}, {"autoretrain", 1}, {"hiss", 0.2f} } },
+        { "V.32BIS BAD LINE",       { {"engine", kV32bis}, {"speed", 7}, {"codec", 2}, {"adpcm", 0}, {"connection", 0.5f}, {"noise", 0.35f}, {"autoretrain", 1}, {"hiss", 0.2f} } },
         { "1200 BAUD BREAKS",       { {"engine", kBell103}, {"speed", 1}, {"codec", 3}, {"source", 1}, {"order", 0}, {"lowkeep", 120}, {"vapor", 0.3f} } },
         { "BIT-ERROR BASS",         { {"engine", kDirect}, {"codec", 3}, {"source", 2}, {"biterr", 0.6f}, {"lowkeep", 90}, {"qamany", 0}, {"vapor", 0.2f} } },
         { "OVERDRIVEN CONSTELLATION", { {"engine", kQam}, {"order", 0}, {"snap", 1.0f}, {"baud", 0.8f}, {"source", 2}, {"lowkeep", 70}, {"ingain", 6}, {"vapor", 0.0f} } },

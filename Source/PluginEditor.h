@@ -53,6 +53,8 @@ private:
     void addToggle (const juce::String& id, const juce::String& label, float x, float y, float w);
     void addKnob (const juce::String& id, const juce::String& label, const juce::String& lo, const juce::String& hi, float cx, float cy, float rad, bool stepped = false);
     void addArrows (const juce::String& id, float xl, float xr, float y);
+    void snapSpeed();
+    void stepSpeed (int dir);
 
     // painting
     void paintStatic (juce::Graphics&);

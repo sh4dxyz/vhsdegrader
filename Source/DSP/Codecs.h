@@ -1,6 +1,7 @@
 // NATCOM Data Degrader - historical codec emulations with real bit-level error injection
 #pragma once
 #include "Primitives.h"
+#include "RefCodecs.h"
 
 namespace natcom
 {
@@ -642,13 +643,98 @@ struct Voip : Codec
     }
 };
 
+
+//==============================================================================
+// ---- Reference codecs (bit-exact implementations; bit errors are applied to the real encoded bitstream) ----
+
+// ITU-T G.726 / G.723 ADPCM: 16, 24, 32 and 40 kbit/s (2..5 bits per sample), Sun reference implementation.
+struct G726Ref : Codec
+{
+    void* st[4] {};
+    int bits = 4;
+    G726Ref() { for (int i = 0; i < 4; ++i) st[i] = ref::g726New (i + 2); }
+    ~G726Ref() override { for (auto* p : st) ref::g726Free (p); }
+    void setBits (int b) override { bits = (int) clampf ((float) b, 2.0f, 5.0f); }
+    void reset() override { for (auto* p : st) ref::g726Reset (p); }
+    float tick (float x, ErrorModel& em) override
+    {
+        void* s = st[bits - 2];
+        const int pcm = (int) std::lrintf (clampf (x, -1.0f, 1.0f) * 32767.0f);
+        int code = ref::g726Encode (s, pcm);
+        code ^= (int) em.mask (bits);
+        code &= (1 << bits) - 1;
+        return (float) ref::g726Decode (s, code) * (1.0f / 32768.0f);
+    }
+};
+
+// GSM 06.10 full-rate (RPE-LTP), libgsm. 160 samples <-> 260 bits.
+struct GsmRef : Codec
+{
+    void* h = nullptr;
+    int pos = 0;
+    int16_t in[160] {}, out[160] {}, last[160] {};
+    uint8_t frameBytes[33] {};
+    int lostRun = 0;
+    GsmRef() { h = ref::gsmNew(); }
+    ~GsmRef() override { ref::gsmFree (h); }
+    int latency() const override { return 160; }
+    void reset() override { ref::gsmReset (h); pos = 0; lostRun = 0; std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); std::memset (last, 0, sizeof last); }
+    float tick (float x, ErrorModel& em) override
+    {
+        const float y = (float) out[pos] * (1.0f / 32768.0f);
+        in[pos] = (int16_t) std::lrintf (clampf (x, -1.0f, 1.0f) * 32767.0f);
+        if (++pos >= 160) { pos = 0; frame (em); }
+        return y;
+    }
+    void frame (ErrorModel& em)
+    {
+        ref::gsmEncode (h, in, frameBytes);
+        // flip bits of the 260 payload bits (the 4-bit signature nibble is not transmitted)
+        for (int b = 0; b < 33; ++b)
+        {
+            const int n = b == 0 ? 4 : 8;
+            frameBytes[b] ^= (uint8_t) em.mask (n);
+        }
+        if (ref::gsmDecode (h, frameBytes, out)) { std::memcpy (last, out, sizeof out); lostRun = 0; }
+        else { ++lostRun; const float g = std::pow (0.5f, (float) lostRun); for (int i = 0; i < 160; ++i) out[i] = (int16_t) ((float) last[i] * g); }
+    }
+};
+
+// LPC-10 (FS-1015, 2400 bit/s): 180 samples <-> 54 bits, reference vocoder.
+struct Lpc10Ref : Codec
+{
+    void* enc = nullptr; void* dec = nullptr;
+    int pos = 0;
+    float in[180] {}, out[180] {};
+    Lpc10Ref() { enc = ref::lpc10EncNew(); dec = ref::lpc10DecNew(); }
+    ~Lpc10Ref() override { ref::lpc10EncFree (enc); ref::lpc10DecFree (dec); }
+    int latency() const override { return 390; }   // 2 frames of look-ahead in the reference analyser + synthesis delay
+    void reset() override { ref::lpc10EncReset (enc); ref::lpc10DecReset (dec); pos = 0; std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); }
+    float tick (float x, ErrorModel& em) override
+    {
+        const float y = out[pos];
+        in[pos] = clampf (x, -1.0f, 1.0f);
+        if (++pos >= 180) { pos = 0; frame (em); }
+        return y;
+    }
+    void frame (ErrorModel& em)
+    {
+        int32_t bits[54];
+        ref::lpc10Encode (enc, in, bits);
+        uint32_t m0 = em.mask (27), m1 = em.mask (27);
+        for (int i = 0; i < 27; ++i) { bits[i] ^= (int32_t) ((m0 >> i) & 1u); bits[27 + i] ^= (int32_t) ((m1 >> i) & 1u); }
+        ref::lpc10Decode (dec, bits, out);
+        for (auto& v : out) v = softClip (sanitize (v) * 2.4f);   // the reference synthesiser is quiet on music: makeup gain
+    }
+};
+
 //==============================================================================
 inline std::unique_ptr<Codec> makeCodec (int id)
 {
     switch (id)
     {
-        case kLpc10:       return std::make_unique<LpcVocoder> (LpcVocoder::Lpc10);
-        case kG726:        return std::make_unique<Adpcm>();
+        case kLpc10:       return std::make_unique<Lpc10Ref>();
+        case kG726:        return std::make_unique<G726Ref>();
         case kCvsd:        return std::make_unique<Cvsd>();
         case kSpeakSpell:  return std::make_unique<LpcVocoder> (LpcVocoder::SpeakSpell);
         case kSam:         return std::make_unique<LpcVocoder> (LpcVocoder::Sam);
@@ -658,7 +744,7 @@ inline std::unique_ptr<Codec> makeCodec (int id)
         case kFaxT4:       return std::make_unique<FaxT4>();
         case kRa144:       return std::make_unique<RpeLpc> (10, 225, 4, 2, 5, 2.0f);
         case kCdPcm:       return std::make_unique<Pcm16>();
-        case kGsm:         return std::make_unique<RpeLpc> (8, 200, 3, 3, 6, 1.5f);
+        case kGsm:         return std::make_unique<GsmRef>();
         case kMp3:         return std::make_unique<Mp3Era>();
         case kVoip:        return std::make_unique<Voip>();
         default:           return std::make_unique<Pcm16>();

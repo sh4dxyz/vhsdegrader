@@ -17,11 +17,11 @@ struct EngineInfo { const char* name; const char* sub; float rate; int codec; fl
 inline const EngineInfo& engineInfo (int i)
 {
     static const EngineInfo t[kNumEngines] = {
-        { "BELL103",  "FSK 300",      16000.0f, kCvsd,       40.0f, 7000.0f, 4, true  },
-        { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3700.0f, 4, true  },
-        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3700.0f, 2, true  },
-        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3750.0f, 4, true  },
-        { "V.90",     "PCM 53333",     8000.0f, kMuLaw,      40.0f, 3800.0f, 4, true  },
+        { "BELL103",  "FSK 300",       8000.0f, kCvsd,       40.0f, 2000.0f, 4, true  },
+        { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3300.0f, 4, true  },
+        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3500.0f, 2, true  },
+        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3500.0f, 4, true  },
+        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 6800.0f, 4, true  },
         { "FAX",      "V.17 T.4",      8000.0f, kFaxT4,      60.0f, 3600.0f, 4, true  },
         { "TAPE",     "CASSETTE",     16000.0f, kLpc10,      45.0f, 6500.0f, 4, false },
         { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 16000.0f, 4, false },
@@ -32,6 +32,42 @@ inline const EngineInfo& engineInfo (int i)
         { "QAM",      "GRID",         44100.0f, kCdPcm,      20.0f, 14000.0f, 4, true  },
     };
     return t[std::max (0, std::min (kNumEngines - 1, i))];
+}
+// Speeds offered by each engine (bit/s) and the fixed symbol rates of the real standards
+inline int validSpeeds (int engine, const float*& list)
+{
+    static const float bell[] = { 300, 1200, 2400, 4800 }, v22[] = { 1200, 2400 }, v32[] = { 4800, 7200, 9600, 12000, 14400 },
+                       v34[] = { 24000, 28800, 31200, 33600 }, v90[] = { 33333, 42000, 50000, 53333 },
+                       all[] = { 300, 1200, 2400, 4800, 7200, 9600, 12000, 14400, 19200, 24000, 28800, 31200, 33333, 33600, 42000, 50000, 53333 };
+    switch (engine)
+    {
+        case kBell103: list = bell; return 4;
+        case kV22bis:  list = v22;  return 2;
+        case kV32bis:  list = v32;  return 5;
+        case kV34:     list = v34;  return 4;
+        case kV90:     list = v90;  return 4;
+        default:       list = all;  return 17;
+    }
+}
+inline float nearestValidSpeed (int engine, float bps)
+{
+    const float* l = nullptr; const int n = validSpeeds (engine, l);
+    float best = l[0];
+    for (int i = 1; i < n; ++i) if (std::fabs (l[i] - bps) < std::fabs (best - bps)) best = l[i];
+    return best;
+}
+inline float engineSymbolRate (int engine, float bps, int model, int bitsPerSymbol)
+{
+    switch (engine)
+    {
+        case kBell103: return 300.0f;                                   // FSK, 300 baud (1070/1270 Hz and 2025/2225 Hz)
+        case kV22bis:  return 600.0f;                                   // 600 symbols/s, carriers 1200 / 2400 Hz
+        case kV32bis:  return 2400.0f;                                  // 2400 symbols/s on 1800 Hz
+        case kV34:     return bps <= 19200.0f ? 2400.0f : (bps <= 24000.0f ? 2743.0f : (bps <= 31200.0f ? 3200.0f : 3429.0f));
+        case kV90:     return bps > 33600.0f ? 8000.0f : 3429.0f;       // PCM downstream: 8000 codes/s
+        case kFax:     { static const float fx[3] = { 1600.0f, 2400.0f, 2400.0f }; return fx[std::max (0, std::min (2, model))]; }   // V.27ter / V.29 / V.17
+        default:       return bps / (float) bitsPerSymbol;
+    }
 }
 inline int orderLevels (int idx) { static const int L[6] = { 2, 8, 4, 6, 8, 16 }; return L[std::max (0, std::min (5, idx))]; }
 inline int orderBits (int idx) { static const int B[6] = { 2, 3, 4, 5, 6, 8 }; return B[std::max (0, std::min (5, idx))]; }
@@ -59,7 +95,7 @@ struct Telemetry
 {
     static constexpr int kConst = 384, kWave = 1024, kSeg = 96;
     std::atomic<float> snr { 40.0f }, ber { 0.0f }, evm { 0.0f }, baud { 2400.0f }, inDb { -90.0f }, outDb { -90.0f }, latencyMs { 0.0f }, storm { 0.0f };
-    std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
+    std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, stallFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
     std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 };
     float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {};
     uint8_t seg[kSeg] {};
@@ -87,7 +123,9 @@ struct Shared
     double ppq = 0; long long lastStep = -1;
     double internalPpq = 0;
     uint64_t onlineSamples = 0;
-    float hsPhase = 0, hsPhase2 = 0, hsNoise = 0;
+    float hsPhase = 0, hsPhase2 = 0, hsNoise = 0, hsDpsk = 0;
+    float pitchBurst = 0, gainNow = 1.0f, specFreq = 1000.0f, specGainDb = 0.0f;
+    int slipPending = 0;
 };
 
 //==============================================================================
@@ -166,12 +204,13 @@ struct Channel
     // host-rate post
     Cascade<2> locutF, hicutF; Cascade<4> phoneHp, phoneLp;
     Biquad vaporLp;
-    DelayLine chorus, dubEcho; OnePole echoLp, toneLp;
+    DelayLine chorus, dubEcho; OnePole echoLp, toneLp, toneLp2;
     // conceal / hold
     std::vector<float> grain; int grainLen = 0, grainPos = 0;
     DelayLine wetHist;
     float wetGain = 1.0f, holdGain = 0.0f, concealAmp = 1.0f;
     float monLp = 0;
+    int slipDup = 0; Biquad spec; float specCache = 0;
 };
 
 //==============================================================================
@@ -201,6 +240,7 @@ public:
             ch.media.rng = Rng (77u + (uint32_t) c * 3571u);
         }
         shared.rng = Rng (0xC0FFEEu);
+        hsHp1.highpass (fs, 300.0f); hsHp2.highpass (fs, 300.0f); hsLp1.lowpass (fs, 3400.0f); hsLp2.lowpass (fs, 3400.0f);
         cachedEngine = -1; cachedCodec = -1; cachedFc = -1; cachedBand = -1;
         smoothIn = smoothOut = smoothMix = 1.0f; smoothBypass = 0.0f;
         reset();
@@ -318,7 +358,6 @@ private:
         if (p.codec == kAuto && engine == kQam) codecId = kCdPcm;
         float rate = ei.rate;
         if (engine == kDirect) rate = clampf (p.speed < 1000.0f ? 4000.0f : std::min (22050.0f, std::max (4000.0f, p.speed * 0.5f)), 4000.0f, 22050.0f);
-        if (engine == kBell103) rate = 16000.0f;
         if (engine == kStream) { static const float sr[5] = { 8000.0f, 11025.0f, 16000.0f, 22050.0f, 11025.0f }; rate = sr[std::max (0, std::min (4, p.model))]; }
         const float forced = (p.codec != kAuto || engine == kDirect) ? codecForcedRate (codecId) : codecForcedRate (codecId);
         if (forced > 0.0f && engine != kQam && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
@@ -391,18 +430,50 @@ private:
         float snr = 8.0f + 40.0f * std::pow (clampf (p.connection, 0.0f, 1.0f), 0.8f) - p.noise * 34.0f - storm * 16.0f - p.jitter * 5.0f;
         S.snrDb = clampf (snr, -5.0f, 60.0f);
         S.berTheory = theoreticalBer (S.snrDb, p.order);
-        float ber = S.berTheory * (p.correction ? 0.4f : 1.0f) + std::pow (p.bitErr, 2.3f) * 0.09f + storm * storm * 0.01f;
+        float ber = S.berTheory + std::pow (p.bitErr, 2.3f) * 0.09f + storm * storm * 0.01f;
         if (!modemOn) ber = std::pow (p.bitErr, 2.0f) * 0.12f + (1.0f - p.connection) * 0.01f * (p.connection < 0.5f ? 1.0f : 0.0f);
-        S.berCodec = clampf (ber, 0.0f, 0.3f);
-        for (auto& ch : chan) ch.em.ber = S.berCodec;
+        const float berTot = clampf (ber, 0.0f, 0.3f);
+        S.berCodec = berTot;
+        // How errors reach the sound:
+        //   CORRECTION on  -> the link layer (LAPM/MNP style CRC + retransmit) removes bad bits: each error event becomes a short stall (repeat + resync)
+        //   CORRUPT = ALL  -> raw bit errors inside the codec bitstream
+        //   CORRUPT = PITCH / GAIN / SPECTRUM / TIMING -> every error event damages only that aspect of the signal
+        const bool rawBits = !p.correction && p.corrupt == kCorAll;
+        for (auto& ch : chan) ch.em.ber = rawBits ? berTot : 0.0f;
+        {
+            const float eventsPerSec = std::min (40.0f, berTot * 4.0f * fc / 6.0f);
+            if (!rawBits && S.rng.uni() < eventsPerSec * dt)
+            {
+                errFlashCtr = (int) (0.09f * fs / blockSamples);
+                if (p.correction)
+                {
+                    S.holdRemain = std::max (S.holdRemain, (int) ((0.02f + 0.06f * S.rng.uni()) * fs)); S.holdShort = true; S.grainRequest = true;
+                    tele.stallFlash.store ((int) (0.12f * fs / blockSamples));
+                }
+                else switch (p.corrupt)
+                {
+                    case kCorPitch:    S.pitchBurst = (S.rng.uni() < 0.5f ? -1.0f : 1.0f) * (0.02f + 0.06f * S.rng.uni()); break;
+                    case kCorGain:     S.gainNow = S.rng.uni() < 0.5f ? 0.12f + 0.3f * S.rng.uni() : 1.8f + 1.4f * S.rng.uni(); break;
+                    case kCorSpectrum: S.specFreq = 250.0f * std::pow (12.0f, S.rng.uni()); S.specGainDb = (S.rng.uni() < 0.5f ? -1.0f : 1.0f) * (12.0f + 10.0f * S.rng.uni()); break;
+                    case kCorTiming:   S.slipPending = (S.rng.uni() < 0.5f ? 1 : -1) * (6 + (int) (50.0f * S.rng.uni())); for (auto& ch : chan) ch.slipDup += S.slipPending; break;
+                    default: break;
+                }
+            }
+            S.pitchBurst *= std::exp (-dt / 0.08f);
+            S.gainNow += (1.0f - S.gainNow) * (1.0f - std::exp (-dt / 0.05f));
+            S.specGainDb *= std::exp (-dt / 0.12f);
+            if (std::fabs (S.specGainDb) > 0.25f) for (auto& ch : chan) ch.spec.peaking (fs, S.specFreq, 3.0f, S.specGainDb);
+            if (tele.stallFlash.load() > 0) tele.stallFlash.store (tele.stallFlash.load() - 1);
+        }
+        // freeze: random micro-freezes of the line (independent of the HOLD LINE button)
+        if (p.freeze > 0.001f && !p.hold && S.holdRemain <= 0 && S.rng.uni() < p.freeze * 2.5f * dt)
+        { S.holdRemain = (int) ((0.03f + 0.09f * S.rng.uni()) * fs); S.holdShort = true; S.grainRequest = true; }
 
         // symbol rate
         const float baudScale = std::pow (4.0f, p.baud - 0.5f);
         const int bpsym = orderBits (p.order);
-        float bps = p.speed;
-        if (engine == kV90) bps = std::min (p.speed, 53333.0f);
-        float baudHz = bps / (float) bpsym * baudScale;
-        S.baudHz = clampf (baudHz, 100.0f, 0.46f * fc);
+        const float bps = (engine <= kV90) ? nearestValidSpeed (engine, p.speed) : p.speed;
+        S.baudHz = clampf (engineSymbolRate (engine, bps, p.model, bpsym) * baudScale, 100.0f, 0.46f * fc);
         S.levels = orderLevels (p.order); S.psk = p.order == 1;
         S.snap = p.snap;
         S.rotateRad = p.rotate * kPi;
@@ -415,7 +486,7 @@ private:
         if (engine == kTape) mod += (0.0035f * std::sin (S.wowPhase) + 0.0009f * std::sin (S.flutPhase)) * (0.4f + 0.6f * (1.0f - p.connection));
         if (engine == kDisc) mod += 0.0f;
         mod += p.jitter * 0.004f * S.rng.bi();
-        if (p.corrupt == kCorPitch || p.corrupt == kCorAll) mod += storm * 0.01f * std::sin (S.wowPhase * 2.3f);
+        mod += storm * 0.01f * std::sin (S.wowPhase * 2.3f) + S.pitchBurst;
         S.pitchMod = mod;
         txStep = fc / fs * (1.0f + S.pitchMod);
         rxStep = fc / fs;
@@ -439,7 +510,6 @@ private:
             if (engine == kTape)   { modelHi = tapeHi[mdl]; evtScale = tapeEv[mdl]; }
             if (engine == kDisc)   { modelHi = discHi[mdl]; evtScale = discEv[mdl]; }
             if (engine == kStream) { modelHi = strHi[mdl];  evtScale = strEv[mdl]; }
-            if (engine == kFax)    { static const float fx[3] = { 0.5f, 1.0f, 1.5f }; S.baudHz = clampf (S.baudHz * fx[std::max (0, std::min (2, mdl))], 100.0f, 0.46f * fc); }
         }
         if (std::fabs (lineAmt - cachedLineAmt) > 0.004f || engine != cachedLine || p.model != cachedLineModel)
         {
@@ -470,8 +540,8 @@ private:
         if (std::fabs (p.vapor - cachedVapor) > 0.003f)
         {
             cachedVapor = p.vapor;
-            for (auto& ch : chan) ch.vaporLp.lowpass (fs, lerpf (20000.0f, 5200.0f, p.vapor), 0.62f);
-            for (auto& ch : chan) { ch.echoLp.setCutoff (fs, 2200.0f); ch.toneLp.setCutoff (fs, 900.0f); }
+            for (auto& ch : chan) ch.vaporLp.lowpass (fs, lerpf (20000.0f, 2300.0f, p.vapor), 0.62f);
+            for (auto& ch : chan) { ch.echoLp.setCutoff (fs, 1800.0f); ch.toneLp.setCutoff (fs, 900.0f); ch.toneLp2.setCutoff (fs, 220.0f); }
         }
         vaporOn = p.vapor > 0.003f;
         vaporCh = p.vapor;
@@ -506,7 +576,7 @@ private:
             uint64_t bt = 0, bf = 0;
             for (int c = 0; c < 2; ++c) { bt += chan[c].em.bitsTotal - lastBits[c]; bf += chan[c].em.bitsFlipped - lastFlips[c]; lastBits[c] = chan[c].em.bitsTotal; lastFlips[c] = chan[c].em.bitsFlipped; }
             berWindowBits = berWindowBits * 0.995f + (float) bt; berWindowErr = berWindowErr * 0.995f + (float) bf;
-            tele.ber.store (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f);
+            tele.ber.store (rawBits ? (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) : (p.correction ? 0.0f : berTot));
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
@@ -582,40 +652,64 @@ private:
     //--------------------------------------------------------------------------
     float handshakeSample (const Params& p)
     {
+        // Retrain sequence, in the order of ITU-T V.8 / V.34:
+        //  ANSam (2100 Hz, 15 Hz AM, 180 deg phase reversal every 450 ms) -> CM/JM menus (V.21 FSK 980/1180 and 1650/1850 Hz, 300 bit/s)
+        //  -> INFO (DPSK 600 bit/s on 1200 / 2400 Hz) -> ping tones (1200 / 2400 Hz) -> line probe (21 tones, 150 Hz apart, 150..3750 Hz,
+        //  900/1200/1800/2400 Hz omitted) -> training (scrambled data = band-limited noise) -> final training
         Shared& S = shared;
         if (S.state != kRetrain || !p.sound) return 0.0f;
         const float u = 1.0f - (float) S.retrainRemain / (float) S.retrainTotal;
+        const float tsec = u * (float) S.retrainTotal / fs;
         const float dt = 1.0f / fs;
+        auto hashBit = [] (int k) { return (int) (((uint32_t) k * 2654435761u) >> 15) & 1; };
         float s = 0.0f;
-        if (u < 0.12f)
+        if (u < 0.10f)                       // ANSam
         {
             S.hsPhase += kTwoPi * 2100.0f * dt;
-            s = std::sin (S.hsPhase) * (0.75f + 0.25f * std::sin (kTwoPi * 15.0f * u * (float) S.retrainTotal / fs)) * 0.5f;
+            const float flip = (((int) (tsec / 0.45f)) & 1) ? -1.0f : 1.0f;
+            s = flip * std::sin (S.hsPhase) * (0.8f + 0.2f * std::sin (kTwoPi * 15.0f * tsec)) * 0.6f;
         }
-        else if (u < 0.55f)
+        else if (u < 0.30f)                  // CM (caller) then JM (answerer): FSK 300 baud
         {
-            const float tsec = (u - 0.12f) * (float) S.retrainTotal / fs;
-            const int bitIdx = (int) (tsec * 300.0f);
-            const bool bit = ((bitIdx * 2654435761u) >> 13) & 1;
-            const bool pair = ((int) (tsec / 0.09f)) & 1;
-            const float f = pair ? (bit ? 1850.0f : 1650.0f) : (bit ? 1180.0f : 980.0f);
+            const bool answerer = u >= 0.20f;
+            const int bit = hashBit ((int) (tsec * 300.0f));
+            const float f = answerer ? (bit ? 1850.0f : 1650.0f) : (bit ? 1180.0f : 980.0f);
             S.hsPhase += kTwoPi * f * dt;
-            s = std::sin (S.hsPhase) * 0.4f;
+            s = std::sin (S.hsPhase) * 0.45f;
         }
-        else if (u < 0.72f)
+        else if (u < 0.38f)                  // INFO: DPSK 600 bit/s, caller on 1200 Hz then answerer on 2400 Hz
         {
-            S.hsPhase += kTwoPi * 150.0f * dt; S.hsPhase2 += kTwoPi * 450.0f * dt;
-            const float t = S.hsPhase;
-            for (int k = 1; k <= 8; ++k) { const float fr = (float) k * 150.0f; if (fr == 900 || fr == 1200 || fr == 1800 || fr == 2400) continue; s += std::sin (t * (float) k) * 0.06f; }
+            const bool answerer = u >= 0.34f;
+            S.hsPhase += kTwoPi * (answerer ? 2400.0f : 1200.0f) * dt;
+            const int k = (int) (tsec * 600.0f);
+            if (k != hsLastDpsk) { hsLastDpsk = k; S.hsDpsk += hashBit (k * 7 + 3) ? kPi * 0.5f : kPi * 1.5f; }
+            s = std::sin (S.hsPhase + S.hsDpsk) * 0.4f;
         }
-        else
+        else if (u < 0.42f)                  // ping tones
         {
-            S.hsNoise += 0.3f * (S.rng.gauss() - S.hsNoise);
-            s = S.hsNoise * 0.22f * (1.0f - (u - 0.72f) / 0.28f * 0.6f);
+            S.hsPhase += kTwoPi * (u < 0.40f ? 1200.0f : 2400.0f) * dt;
+            s = std::sin (S.hsPhase) * 0.5f;
         }
-        if (S.hsPhase > 1.0e5f) S.hsPhase -= 1.0e5f * 1.0f;
-        return s * 0.35f;
+        else if (u < 0.58f)                  // line probe: 21 tones
+        {
+            S.hsPhase += kTwoPi * 150.0f * dt;
+            const float env = std::min (1.0f, (u - 0.42f) / 0.02f) * std::min (1.0f, (0.58f - u) / 0.02f);
+            float acc = 0.0f;
+            for (int k = 1; k <= 25; ++k) { const int f = k * 150; if (f == 900 || f == 1200 || f == 1800 || f == 2400) continue; acc += std::sin (S.hsPhase * (float) k); }
+            s = acc * (0.5f / 21.0f) * 2.6f * env;
+        }
+        else                                 // training (scrambled data = flat, noise-like spectrum), then a shorter final training
+        {
+            float n = S.rng.gauss();
+            n = hsHp2.tick (hsHp1.tick (n)); n = hsLp2.tick (hsLp1.tick (n));
+            const float fade = u > 0.94f ? std::max (0.0f, (1.0f - u) / 0.06f) : 1.0f;
+            s = n * 0.5f * fade;
+        }
+        if (S.hsPhase > 1.0e5f) S.hsPhase -= 1.0e5f;
+        return s * 0.32f;
     }
+    int hsLastDpsk = -1;
+    Biquad hsHp1, hsHp2, hsLp1, hsLp2;
 
     //--------------------------------------------------------------------------
     float processChannel (Channel& ch, int ci, float x, const Params& p, float hs, float& dryOut)
@@ -647,7 +741,12 @@ private:
         {
             const float v = prev + (xf - prev) * clampf (te, 0.0f, 1.0f);
             const float y = codecStage (ch, ci, v, p);
-            if (ch.fifoCount < 8190) { ch.fifo[(size_t) ch.fifoW] = y; ch.fifoW = (ch.fifoW + 1) & 8191; ++ch.fifoCount; }
+            if (ch.slipDup < 0) { ++ch.slipDup; }                                   // timing error: sample dropped
+            else
+            {
+                int copies = 1; if (ch.slipDup > 0) { copies += std::min (ch.slipDup, 64); ch.slipDup = 0; }   // timing error: sample repeated
+                for (int cpy = 0; cpy < copies && ch.fifoCount < 8190; ++cpy) { ch.fifo[(size_t) ch.fifoW] = y; ch.fifoW = (ch.fifoW + 1) & 8191; ++ch.fifoCount; }
+            }
             P -= 1.0f; te += 1.0f / std::max (txStep, 1.0e-6f);
         }
         ch.txPhase = P;
@@ -669,6 +768,8 @@ private:
         float wet = y + ch.clean.read (std::max (0.0f, dryDelay));
         ch.wetHist.push (wet);
         wet = concealAndHold (ch, ci, wet, p);
+        wet *= S.gainNow;
+        if (std::fabs (S.specGainDb) > 0.25f) wet = ch.spec.tick (wet);
         wet += hs;
 
         // punch: let dry transients through
@@ -695,24 +796,23 @@ private:
 
     float vapor (Channel& ch, int ci, float x)
     {
+        // Tape-style vaporwave voicing: slow wow + flutter (vibrato), dark low-passed tone, warm saturation, dark feedback echo
         const float v = vaporCh;
-        // slow wow chorus
         const float t = (float) (vaporT += 1.0 / fs);
-        const float ph = kTwoPi * ((ci ? 0.34f : 0.27f) * t + (ci ? 0.25f : 0.0f));
-        const float ph2 = kTwoPi * (0.61f * t);
-        const float dly = (0.0085f + 0.0022f * v * std::sin (ph) + 0.0008f * v * std::sin (ph2)) * fs;
+        const float wow = std::sin (kTwoPi * ((ci ? 0.37f : 0.29f) * t + (ci ? 0.25f : 0.0f)));
+        const float flut = std::sin (kTwoPi * (ci ? 5.9f : 5.3f) * t);
+        const float dly = (0.012f + (0.0055f * wow + 0.0007f * flut) * v) * fs;
         ch.chorus.push (x);
         const float d = ch.chorus.read (dly);
-        float y = x * (1.0f - 0.38f * v) + d * (0.38f * v);
+        float y = x * (1.0f - 0.55f * v) + d * (0.55f * v);
         y = ch.vaporLp.tick (y);
-        // tape saturation
-        const float drive = 1.0f + 0.7f * v;
+        y += 0.22f * v * ch.toneLp2.lp (y);                    // low-end warmth
+        const float drive = 1.0f + 1.3f * v;
         y = std::tanh (y * drive) / std::tanh (drive);
-        // dark echo
-        const float ed = (ci ? 0.37f : 0.31f) * fs;
+        const float ed = (ci ? 0.41f : 0.34f) * fs;
         const float e = ch.dubEcho.read (ed);
-        ch.dubEcho.push (y + ch.echoLp.lp (e) * 0.38f);
-        return y + e * 0.24f * v;
+        ch.dubEcho.push (y + ch.echoLp.lp (e) * 0.45f);
+        return y + e * 0.38f * v;
     }
     double vaporT = 0;
 

@@ -37,9 +37,15 @@ juce_add_plugin(NATCOM
 
 juce_add_binary_data(NatcomAssets SOURCES Assets/ShareTechMono-Regular.ttf)
 
+file(GLOB NATCOM_REF_C CONFIGURE_DEPENDS
+    Source/DSP/ref/g72x/*.c Source/DSP/ref/gsm/*.c Source/DSP/ref/lpc10/*.c)
+set_source_files_properties(${NATCOM_REF_C} PROPERTIES LANGUAGE C COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 target_sources(NATCOM PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/DSP/RefCodecs.cpp
+    ${NATCOM_REF_C})
+target_include_directories(NATCOM PRIVATE Source/DSP/ref/g72x Source/DSP/ref/gsm Source/DSP/ref/lpc10)
 
 target_compile_definitions(NATCOM PUBLIC
     JUCE_WEB_BROWSER=0
@@ -66,4 +72,5 @@ else()
 endif()
 
 # Offline DSP test (no JUCE): cmake --build . --target natcom_dsp_test
-add_executable(natcom_dsp_test EXCLUDE_FROM_ALL tests/dsp_test.cpp)
+add_executable(natcom_dsp_test EXCLUDE_FROM_ALL tests/dsp_test.cpp Source/DSP/RefCodecs.cpp ${NATCOM_REF_C})
+target_include_directories(natcom_dsp_test PRIVATE Source/DSP/ref/g72x Source/DSP/ref/gsm Source/DSP/ref/lpc10)

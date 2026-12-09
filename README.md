@@ -21,7 +21,7 @@ Sans machine locale : pousser le dépôt sur GitHub, l'action *Build NATCOM Data
 
 ## Test DSP seul
 ```
-g++ -O2 -std=c++17 -o dsp_test tests/dsp_test.cpp && ./dsp_test out [sampleRate]
+sh tests/build_test.sh gcc g++ && ./out/dsp_test out [sampleRate]
 ```
 
 ## Moteurs (13) et codecs (14 + AUTO)
@@ -38,3 +38,16 @@ Météo : attracteur de Lorenz (pas de LFO bouclé).
 ## Latence
 Les codecs à trames (LPC, GSM, MP3, VOIP…) ajoutent une latence au signal « wet » ; le signal sec est automatiquement aligné
 à l'intérieur du plugin (le MIX reste cohérent). La valeur est affichée par `Telemetry::latencyMs`.
+
+## Fidélité des codecs
+| Codec | Implémentation |
+|---|---|
+| G.726 / G.723 ADPCM 16-24-32-40 kbit/s | **Référence Sun (ITU)** – `Source/DSP/ref/g72x`, états encodeur/décodeur séparés, erreurs sur le vrai code |
+| GSM FR (06.10) | **libgsm** (TU Berlin) – 260 bits/trame, erreurs sur les bits réels |
+| LPC-10 (FS-1015) | **Code de référence LPC-10 1.4** – trames de 54 bits, erreurs sur les bits réels |
+| MU-LAW (G.711) | Table exacte G.711 |
+| OKI ADPCM | IMA/OKI exact (table MSM5205) |
+| CVSD | Delta-modulation à pente variable (3 bits identiques → pas plus grand) |
+| CD PCM / SP-1200 | PCM 16 bits / 12 bits |
+| VOIP | G.711 par paquets de 20 ms + dissimulation de perte |
+| SPEAK&SPELL / SAM / RA144 / FAX T.4 / MP3-era | **Approximations** (vocodeur LPC, RPE-LPC, 1 bit à diffusion d'erreur, STFT) |

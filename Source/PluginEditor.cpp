@@ -141,11 +141,11 @@ void NatcomContent::build()
         const StringArray media { "TAPE", "DISC", "STREAM", "CELL", "RADIO" };
         const StringArray base { "DIRECT", "QAM" };
         const float cw = 6.4f; float x = 108;
-        for (int i = 0; i < lines.size(); ++i) { const float w = cw * (float) lines[i].length() + 6.0f; addItem (ids::engine, i, lines[i], x, 206, w); x += w + 5.0f; }
+        for (int i = 0; i < lines.size(); ++i) { const float w = cw * (float) lines[i].length() + 6.0f; addItem (ids::engine, i, lines[i], x, 206, w, [this] { snapSpeed(); }); x += w + 5.0f; }
         x = 108;
-        for (int i = 0; i < media.size(); ++i) { const float w = cw * (float) media[i].length() + 6.0f; addItem (ids::engine, 6 + i, media[i], x, 225, w); x += w + 5.0f; }
+        for (int i = 0; i < media.size(); ++i) { const float w = cw * (float) media[i].length() + 6.0f; addItem (ids::engine, 6 + i, media[i], x, 225, w, [this] { snapSpeed(); }); x += w + 5.0f; }
         x = 108;
-        for (int i = 0; i < base.size(); ++i) { const float w = cw * (float) base[i].length() + 6.0f; addItem (ids::engine, 11 + i, base[i], x, 244, w); x += w + 5.0f; }
+        for (int i = 0; i < base.size(); ++i) { const float w = cw * (float) base[i].length() + 6.0f; addItem (ids::engine, 11 + i, base[i], x, 244, w, [this] { snapSpeed(); }); x += w + 5.0f; }
     }
     addArrows (ids::speed, 108, 214, 265);
     { Widget l; l.kind = Kind::ArrowL; l.label = "model"; l.r = { 286, 257, 14, 16 }; Widget r = l; r.kind = Kind::ArrowR; r.r = { 366, 257, 14, 16 }; widgets.push_back (l); widgets.push_back (r); }
@@ -831,7 +831,7 @@ void NatcomContent::paintHardware (Graphics& g)
     const int state = tele.state.load(); const bool online = state == natcom::kOnline;
     const bool err = tele.errFlash.load() > 0; const bool corr = P (ids::correction)->getValue() > 0.5f;
     struct L { const char* n; float x; bool on; Colour c; };
-    const L leds[] = { { "LINK", 770.0f, online, col (pl.accent2) }, { "ERR", 826.0f, err, col (pl.accent2) }, { "CRC", 880.0f, (!corr && err) || state == natcom::kLost, Colour (0xffe0364d) }, { "LOSS", 934.0f, !online, Colour (0xffe0364d) } };
+    const L leds[] = { { "LINK", 770.0f, online, col (pl.accent2) }, { "ERR", 826.0f, err, col (pl.accent2) }, { "CRC", 880.0f, tele.stallFlash.load() > 0 || state == natcom::kLost, Colour (0xffe0364d) }, { "LOSS", 934.0f, !online, Colour (0xffe0364d) } };
     for (const auto& l : leds)
     {
         g.setColour (l.on ? l.c : Colour (0xff2a2236)); g.fillRect (l.x - 13.0f, 18.0f, 14.0f, 14.0f);
@@ -843,6 +843,38 @@ void NatcomContent::paintHardware (Graphics& g)
 
 //==============================================================================
 // Interaction
+// speeds offered by the selected engine (e.g. V.22BIS: 1200 / 2400, V.34: 24000..33600, V.90: 33333..53333)
+static std::vector<int> validSpeedIndices (int engine)
+{
+    const float* list = nullptr; const int n = natcom::validSpeeds (engine, list);
+    std::vector<int> idx;
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < choices::speed.size(); ++k)
+            if (std::abs (choices::speedValues[k] - list[i]) < 1.0f) { idx.push_back (k); break; }
+    return idx;
+}
+
+void NatcomContent::snapSpeed()
+{
+    auto* sp = P (ids::speed);
+    const auto valid = validSpeedIndices (indexOf (P (ids::engine)));
+    if (valid.empty()) return;
+    const int cur = indexOf (sp); int best = valid[0];
+    for (int v : valid) if (std::abs (v - cur) < std::abs (best - cur)) best = v;
+    if (best != cur) setReal (sp, (float) best);
+}
+
+void NatcomContent::stepSpeed (int dir)
+{
+    auto* sp = P (ids::speed);
+    const auto valid = validSpeedIndices (indexOf (P (ids::engine)));
+    if (valid.empty()) return;
+    const int cur = indexOf (sp); int pos = 0;
+    for (int i = 0; i < (int) valid.size(); ++i) if (valid[(size_t) i] <= cur) pos = i;
+    pos = jlimit (0, (int) valid.size() - 1, pos + dir);
+    setReal (sp, (float) valid[(size_t) pos]);
+}
+
 NatcomContent::Widget* NatcomContent::hit (Point<float> pt)
 {
     for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) if (it->r.contains (pt)) return &*it;
@@ -876,6 +908,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             if (w->label == "prog") { const int n = proc.getNumPrograms(); proc.setCurrentProgram ((proc.getCurrentProgram() + dir + n) % n); proc.updateHostDisplay(); }
             else if (w->label == "pal") proc.paletteIndex = (proc.paletteIndex.load() + dir + kNumPalettes) % kNumPalettes, bg = {};
             else if (w->label == "model") { auto* m = P (ids::model); setReal (m, (float) jlimit (0, 4, indexOf (m) + dir)); }
+            else if (w->prm && w->prm->paramID == ids::speed) stepSpeed (dir);
             else if (w->prm)
             {
                 const int n = (int) std::lround (w->prm->convertFrom0to1 (1.0f)) + 1;

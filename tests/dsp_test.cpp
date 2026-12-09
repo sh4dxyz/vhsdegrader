@@ -115,6 +115,30 @@ int main (int argc, char** argv)
     printf ("%-26s %-18s |  50 100 160 250 400 630  1k 1.6k 2.5k  4k 6.3k 10k 16k (dB rel total)\n", "case", "levels(dBFS)");
     Spec::report ("INPUT mix", mix, sr);
     int failures = 0;
+    // --- reference codecs: round-trip SNR on the synthetic voice (delay-aligned)
+    {
+        std::vector<float> v8; { std::vector<float> tmp; Source::voice (tmp, 8000, 6.0f, 120.0f, 5); v8 = tmp; }
+        struct Case { const char* name; std::unique_ptr<Codec> c; double minSnr; };
+        std::vector<Case> cases;
+        for (int b = 2; b <= 5; ++b) { auto c = std::make_unique<G726Ref>(); c->setBits (b); static char nm[4][32]; snprintf (nm[b - 2], 32, "G.726 %d-bit (%dk)", b, b * 8); cases.push_back ({ nm[b - 2], std::move (c), b == 2 ? 6.0 : (b == 3 ? 12.0 : 18.0) }); }
+        cases.push_back ({ "GSM 06.10", std::make_unique<GsmRef>(), 3.0 });
+        cases.push_back ({ "LPC-10 FS1015", std::make_unique<Lpc10Ref>(), -30.0 });
+        cases.push_back ({ "MU-LAW", std::make_unique<MuLaw>(), 30.0 });
+        for (auto& cs : cases)
+        {
+            ErrorModel em; em.ber = 0; std::vector<float> y (v8.size());
+            for (size_t i = 0; i < v8.size(); ++i) y[i] = cs.c->tick (v8[i], em);
+            double best = -99; int bestLag = 0;
+            for (int lag = 0; lag < 400; lag += 1)
+            {
+                double sig = 1e-12, err = 1e-12;
+                for (size_t i = 4000; i + (size_t) lag < v8.size() - 100; ++i) { const double a = v8[i], b2 = y[i + (size_t) lag]; sig += a * a; err += (a - b2) * (a - b2); }
+                const double snr = 10 * std::log10 (sig / err); if (snr > best) { best = snr; bestLag = lag; }
+            }
+            printf ("ref codec %-20s lag=%3d  SNR=%5.1f dB %s\n", cs.name, bestLag, best, best >= cs.minSnr ? "ok" : "!! too low");
+            if (best < cs.minSnr) ++failures;
+        }
+    }
     Engine eng; eng.prepare (sr);
     std::vector<float> L, R;
 

@@ -12,8 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Offline DSP test (all engines / codecs / stress)
         run: |
-          g++ -O2 -std=c++17 -o dsp_test tests/dsp_test.cpp
-          mkdir -p out && ./dsp_test out
+          sh tests/build_test.sh gcc g++
+          mkdir -p out/wav && ./out/dsp_test out/wav
 
   build:
     needs: dsp-test
