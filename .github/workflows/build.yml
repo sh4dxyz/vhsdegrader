@@ -1,0 +1,52 @@
+name: Build NATCOM Data Degrader
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dsp-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline DSP test (all engines / codecs / stress)
+        run: |
+          g++ -O2 -std=c++17 -o dsp_test tests/dsp_test.cpp
+          mkdir -p out && ./dsp_test out
+
+  build:
+    needs: dsp-test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest,   name: macos }
+          - { os: ubuntu-latest,  name: linux }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build VST3 + Standalone (+AU on macOS)
+        run: cmake --build build --config Release --parallel --target NATCOM_VST3 NATCOM_Standalone
+      - name: Build AU (macOS)
+        if: runner.os == 'macOS'
+        run: cmake --build build --config Release --parallel --target NATCOM_AU
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R build/NATCOM_artefacts/Release/VST3 dist/ || true
+          cp -R build/NATCOM_artefacts/Release/Standalone dist/ || true
+          cp -R build/NATCOM_artefacts/Release/AU dist/ || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NATCOM-Data-Degrader-${{ matrix.name }}
+          path: dist
