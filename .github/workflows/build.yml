@@ -35,7 +35,16 @@ jobs:
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build VST3 + Standalone (+AU on macOS)
-        run: cmake --build build --config Release --parallel --target NATCOM_VST3 NATCOM_Standalone
+        shell: bash
+        run: |
+          set +e
+          cmake --build build --config Release --parallel 4 --target NATCOM_VST3 NATCOM_Standalone > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            echo "::error title=Build errors::$(grep -E -i 'error|undefined|fatal|cannot|No such' build.log | head -25 | cut -c1-260 | tr '\n' '|')"
+            tail -40 build.log
+            exit $code
+          fi
       - name: Build AU (macOS)
         if: runner.os == 'macOS'
         run: cmake --build build --config Release --parallel --target NATCOM_AU
