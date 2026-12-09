@@ -438,19 +438,21 @@ private:
         //   CORRECTION on  -> the link layer (LAPM/MNP style CRC + retransmit) removes bad bits: each error event becomes a short stall (repeat + resync)
         //   CORRUPT = ALL  -> raw bit errors inside the codec bitstream
         //   CORRUPT = PITCH / GAIN / SPECTRUM / TIMING -> every error event damages only that aspect of the signal
-        const bool rawBits = !p.correction && p.corrupt == kCorAll;
-        for (auto& ch : chan) ch.em.ber = rawBits ? berTot : 0.0f;
+        // The link layer can only correct a line that is still reasonable: above ~2% raw BER it is overwhelmed and the garbage gets through.
+        const float pCorr = p.correction ? clampf (1.0f - berTot / 0.02f, 0.0f, 1.0f) : 0.0f;
+        const bool rawBits = p.corrupt == kCorAll;
+        for (auto& ch : chan) ch.em.ber = rawBits ? berTot * (1.0f - pCorr) : 0.0f;
         {
             const float eventsPerSec = std::min (40.0f, berTot * 4.0f * fc / 6.0f);
-            if (!rawBits && S.rng.uni() < eventsPerSec * dt)
+            if (S.rng.uni() < eventsPerSec * dt && (pCorr > 0.0f || !rawBits))
             {
                 errFlashCtr = (int) (0.09f * fs / blockSamples);
-                if (p.correction)
+                if (S.rng.uni() < pCorr)
                 {
                     S.holdRemain = std::max (S.holdRemain, (int) ((0.02f + 0.06f * S.rng.uni()) * fs)); S.holdShort = true; S.grainRequest = true;
                     tele.stallFlash.store ((int) (0.12f * fs / blockSamples));
                 }
-                else switch (p.corrupt)
+                else if (!rawBits) switch (p.corrupt)
                 {
                     case kCorPitch:    S.pitchBurst = (S.rng.uni() < 0.5f ? -1.0f : 1.0f) * (0.02f + 0.06f * S.rng.uni()); break;
                     case kCorGain:     S.gainNow = S.rng.uni() < 0.5f ? 0.12f + 0.3f * S.rng.uni() : 1.8f + 1.4f * S.rng.uni(); break;
@@ -558,7 +560,8 @@ private:
         if (p.autoRetrain && S.state == kOnline && S.cooldown <= 0 && modemOn)
         {
             const float need = 8.0f + 3.2f * (float) orderBits (p.order);
-            if (S.snrDb < need) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); }
+            // retrain only on a line that is degraded but recoverable; a dead line (far below the threshold) never connects, so no retrain loop
+            if (S.snrDb < need && S.snrDb > need - 14.0f) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); }
         }
         // random line failures when not synced
         if (!p.sync)
@@ -576,7 +579,7 @@ private:
             uint64_t bt = 0, bf = 0;
             for (int c = 0; c < 2; ++c) { bt += chan[c].em.bitsTotal - lastBits[c]; bf += chan[c].em.bitsFlipped - lastFlips[c]; lastBits[c] = chan[c].em.bitsTotal; lastFlips[c] = chan[c].em.bitsFlipped; }
             berWindowBits = berWindowBits * 0.995f + (float) bt; berWindowErr = berWindowErr * 0.995f + (float) bf;
-            tele.ber.store (rawBits ? (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) : (p.correction ? 0.0f : berTot));
+            tele.ber.store (rawBits ? (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) : berTot * (1.0f - pCorr));
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
