@@ -1,0 +1,154 @@
+// NATCOM Data Degrader - hover help texts.
+// The entries marked [ref] reproduce the wording of the original Telecom tooltips; the others are written in the same style.
+#pragma once
+#include <juce_core/juce_core.h>
+#include "Parameters.h"
+
+namespace tips
+{
+struct Tip { juce::String title, body; bool valid() const { return body.isNotEmpty(); } };
+
+inline Tip tipFor (const juce::String& id, int index)
+{
+    using namespace juce;
+    auto T = [] (const char* t, const char* b) { return Tip { t, b }; };
+
+    if (id == ids::order)       return T ("ORDER", "THE CONSTELLATION THE AUDIO IS SNAPPED TO. FEW POINTS (4-QAM, 8-PSK) = COARSE AND GRITTY. MANY POINTS (64, 256) = FINER AND CLOSER TO THE ORIGINAL. (DRAG, WHEEL, DOUBLE-CLICK RESETS; ON ENGINES OTHER THAN QAM IT SWITCHES QAM ON ANY ENGINE ON)");   // [ref]
+    if (id == ids::connection)  return T ("CONNECTION", "THE MASTER DAMAGE CONTROL. 100% = CLEAN LINE; LOWER IT AND NOISE, ERRORS, DROPOUTS AND FINALLY LOST CARRIER COME IN TOGETHER. (SLIDE LEFT TO DEGRADE; DRAG, WHEEL, DOUBLE-CLICK RESETS)");   // [ref]
+    if (id == ids::biterr)      return T ("BIT ERR", "EXTRA RAW BIT ERRORS STRAIGHT INTO THE CODEC'S BITSTREAM, ON TOP OF WHATEVER THE LINE BREAKS. THE QUICKEST WAY TO MANGLE THE CODEC ITSELF. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");   // [ref]
+    if (id == ids::retrain)     return T ("RETRAIN", "DROP THE EQUALIZER AND RENEGOTIATE THE LINK");   // [ref]
+    if (id == ids::noise)       return T ("NOISE", "LINE NOISE LEVEL. LOWERS THE SIGNAL-TO-NOISE RATIO OF THE MODEM, SO MORE SYMBOLS LAND ON THE WRONG POINT AND THE LINE ERRORS RISE. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::snap)        return T ("SNAP", "HOW HARD THE RECEIVED SYMBOLS ARE PULLED TO THE NEAREST CONSTELLATION POINT. 0% = ANALOG-LIKE, 100% = FULLY QUANTIZED AND GRITTY. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::baud)        return T ("BAUD", "SYMBOL RATE, SCALED AROUND THE ENGINE'S REAL RATE. LOW = NARROWER, DARKER AND GRITTIER; HIGH = MORE BANDWIDTH. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::rotate)      return T ("ROTATE", "ROTATES THE PHASE OF THE CARRIER. A PHASING, SLIGHTLY HOLLOW COLOUR THAT SHIFTS WITH DRIFT. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::mix)         return T ("MIX", "BLENDS THE CLEAN INPUT (DRY) WITH THE DAMAGED SIGNAL (WET). THE DRY SIGNAL IS DELAY-ALIGNED TO THE WET ONE.");
+    if (id == ids::bypass)      return T ("BYPASS", "SIGNAL PASSES UNHARMED");
+    if (id == ids::drop)        return T ("DROP", "HOLD TO CUT THE CONNECTION. THE SIGNAL DROPS OUT WITH THE CONCEAL MODE, THEN COMES BACK WHEN YOU RELEASE IT.");
+    if (id == ids::hold)        return T ("HOLD LINE", "FREEZES THE LAST MOMENT OF THE LINE AND LOOPS IT UNTIL YOU TURN IT OFF. FREEZE SETS THE LENGTH OF THE LOOP.");
+
+    if (id == ids::source)
+    {
+        static const char* b[6] = {
+            "A SOLO VOICE. NOTHING IS KEPT CLEAN AUTOMATICALLY.",
+            "LOOPS AND HITS. KEEPS 30% OF THE ORIGINAL ATTACKS (AUTO PUNCH) SO THE BEAT STAYS READABLE.",
+            "KEEPS THE SUB CLEAN BELOW 110 HZ (AUTO LOW KEEP) AND LIGHTLY PROTECTS ATTACKS. THE DAMAGE LANDS ON THE HARMONICS ABOVE.",
+            "PADS, LEADS AND CHORDS. NEUTRAL: NOTHING IS KEPT CLEAN AUTOMATICALLY.",
+            "KEEPS THE LOW STRINGS CLEAN BELOW 70 HZ (AUTO LOW KEEP) AND LIGHTLY PROTECTS PICKING ATTACKS.",
+            "A FULL TRACK. NEUTRAL: EVERYTHING IS PROCESSED." };
+        static const char* n[6] = { "VOCAL", "DRUMS", "BASS", "SYNTH", "GUITAR", "MIX" };
+        const int i = jlimit (0, 5, index);
+        return Tip { n[i], String (b[i]) + " (CLICK TO PICK. LOW KEEP AND PUNCH SHOW AUTO WHILE THEY ARE SET BY THIS BUTTON)" };
+    }
+    if (id == ids::lowkeep)     return T ("LOW KEEP", "LEAVES EVERYTHING BELOW THIS FREQUENCY CLEAN; THE CODEC AND THE LINE ONLY WORK ON WHAT IS ABOVE. AUTO = SET BY THE SOURCE BUTTON. (DRAG, DOUBLE-CLICK RESETS)");
+    if (id == ids::punch)       return T ("PUNCH", "LETS PART OF THE ORIGINAL TRANSIENTS (KICK AND SNARE ATTACKS) THROUGH SO THE RHYTHM SURVIVES THE DAMAGE. AUTO = SET BY THE SOURCE BUTTON.");
+    if (id == ids::band)
+    {
+        static const char* n[4] = { "FULL", "HIGHS", "MIDS", "LOWS" };
+        static const char* b[4] = { "PROCESS THE WHOLE SPECTRUM.", "ONLY THE HIGHS (ABOVE 3 KHZ) GET THE DAMAGE; THE REST STAYS CLEAN.", "ONLY THE MIDS (300 HZ TO 3 KHZ) GET THE DAMAGE; THE REST STAYS CLEAN.", "ONLY THE LOWS (BELOW 300 HZ) GET THE DAMAGE; THE REST STAYS CLEAN." };
+        const int i = jlimit (0, 3, index); return Tip { n[i], String (b[i]) + " (CLICK TO PICK)" };
+    }
+    if (id == ids::lohz)        return T ("LO", "LOW EDGE OF THE PROCESSED BAND IN HZ. EVERYTHING BELOW STAYS CLEAN.");
+    if (id == ids::hihz)        return T ("HI", "HIGH EDGE OF THE PROCESSED BAND IN HZ. EVERYTHING ABOVE STAYS CLEAN.");
+
+    if (id == ids::engine)
+    {
+        static const char* n[13] = { "BELL103", "V.22BIS", "V.32BIS", "V.34", "V.90", "FAX", "TAPE", "DISC", "STREAM", "CELL", "RADIO", "DIRECT", "QAM" };
+        static const char* b[13] = {
+            "1962 300 BAUD FSK MODEM, TWO TONES PER DIRECTION. AUTO CODEC = CVSD. NARROW, CHIRPING AND STRANGELY MELODIC.",
+            "1984 2400 BIT/S MODEM, 600 BAUD 16-QAM. AUTO CODEC = LPC-10. NARROW SECRET-AGENT VOICES.",
+            "1991 14.4K MODEM WITH TRELLIS CODING, VITERBI AND AN ECHO CANCELLER. AUTO CODEC = 2-BIT G.726, GRAINY TELEPHONE.",   // [ref]
+            "1994 33.6K MODEM THAT MEASURES THE LINE FIRST (UP TO 3429 BAUD). AUTO CODEC = 4-BIT G.726. ADAPTIVE RECOVERY AND SUDDEN RETRAINS.",
+            "56K-ERA PCM DOWNSTREAM. AUTO CODEC = MU-LAW (G.711). A WIDER BAND AND 8-BIT GRIT.",
+            "GROUP 3 FAX (V.27TER / V.29 / V.17, PICKED BY MODEL). AUTO CODEC = FAX T.4. PRINTED, SMEARED TEXTURES.",
+            "CASSETTE DATA LOADER. WOW AND FLUTTER AND WORN-TAPE DROPOUTS. MODEL = ZX, C64, KANSAS CITY, MSX OR TURBO. AUTO CODEC = LPC-10.",
+            "PORTABLE CD PLAYER. SCRATCHES, SKIPS AND STUCK LOOPS. MODEL PICKS THE PLAYER. AUTO CODEC = CD PCM.",
+            "1996 INTERNET AUDIO. LOST PACKETS AND FROZEN BUFFERS. MODEL = CONNECTION (14.4 TO LIVE). AUTO CODEC = RA144.",
+            "GSM MOBILE PHONE. NARROW VOICE, BROKEN RECEPTION AND DIGITAL FRAGMENTS. AUTO CODEC = GSM FR.",
+            "SHORTWAVE RADIO. FADING, WHISTLES AND STATIC. AUTO CODEC = MU-LAW.",
+            "THE CODEC ALONE PLUS RAW BIT ERRORS, NO TRANSMISSION. SPEED SETS THE SAMPLE RATE (MAXIMUM = FULL RATE, TRANSPARENT).",
+            "AUDIO SNAPPED TO CONSTELLATION POINTS. NEAR-ZERO LATENCY AND STACKABLE ON ANY ENGINE. BUILT FOR DRUMS AND BASS." };
+        const int i = jlimit (0, 12, index); return Tip { String (n[i]), String (b[i]) + " (CLICK TO PICK, WHEEL)" };
+    }
+    if (id == ids::speed)       return T ("SPEED", "LINE SPEED IN BIT/S. EACH MODEM OFFERS ITS REAL SPEEDS; THE SYMBOL RATE FOLLOWS THE STANDARD. (CLICK THE ARROWS)");
+    if (id == ids::model)       return T ("MODEL", "THE SUB-MODEL OF THE SELECTED ENGINE: TAPE (ZX, C64...), DISC (PLAYER), STREAM (CONNECTION) OR FAX (V.27TER, V.29, V.17). (CLICK THE ARROWS)");
+    if (id == ids::qamany)      return T ("QAM ON ANY ENGINE", "RUNS THE CONSTELLATION STAGE (SNAP, BAUD, ROTATE, ORDER) ON TOP OF ANY ENGINE.");
+
+    if (id == ids::sync)        return T ("SYNC", "LOCKS THE FAILURES TO YOUR DAW TEMPO. SET THE DIVISION, THE CHANCE AND THE ACTION.");
+    if (id == ids::syncdiv)     return T ("DIVISION", "HOW OFTEN A FAILURE CAN HAPPEN, IN NOTE VALUES (1/1 = ONCE A BAR, 1/32 = VERY OFTEN). (CLICK THE ARROWS)");
+    if (id == ids::chance)      return T ("CHANCE", "PROBABILITY THAT A FAILURE FIRES ON EACH DIVISION. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::action)      return T ("ACTION", "WHAT A FAILURE DOES: DROP (CUT THE CONNECTION), HOLD (FREEZE THE LINE), RETRAIN OR STUTTER. (CLICK THE ARROWS)");
+    if (id == ids::autoretrain) return T ("AUTO RETRAIN", "WHEN THE LINE GETS BAD BUT IS STILL RECOVERABLE THE MODEM DROPS AND RENEGOTIATES BY ITSELF. A DEAD LINE NEVER CONNECTS.");
+    if (id == ids::sound)       return T (index == 0 ? "SOUND: AUTO" : "SOUND: OFF", index == 0 ? "PLAYS THE HANDSHAKE DURING A RETRAIN: ANSWER TONE, MENUS, LINE PROBE AND TRAINING HISS." : "SILENT RETRAINS.");
+
+    if (id == "tab")
+    {
+        static const char* n[4] = { "I/Q", "WAVE", "TERRAIN", "SEGMENTS" };
+        static const char* b[4] = { "THE CONSTELLATION OF RECEIVED SYMBOLS. THEY CLUSTER ON THE GRID AS SNAP GOES UP.", "THE OUTPUT WAVEFORM.", "SPECTRUM OVER TIME PLUS LIVE LINE METERS: SIGNAL, LOSS, NOISE, JITTER, DRIFT AND THE SNR / BER / LOSS STREAM.", "A TIMELINE OF CLEAN, DAMAGED AND LOST BLOCKS." };
+        const int i = jlimit (0, 3, index); return Tip { n[i], String (b[i]) };
+    }
+
+    if (id == ids::codec)
+    {
+        static const char* n[15] = { "AUTO", "LPC-10", "G.726", "CVSD", "SPEAK&SPELL", "SAM", "OKI", "MU-LAW", "SP-1200", "FAX T.4", "RA144", "CD PCM", "GSM", "MP3", "VOIP" };
+        static const char* b[15] = {
+            "PICKS THE CODEC HISTORICALLY MATCHED TO THE ENGINE.",
+            "FS-1015 2400 BIT/S MILITARY VOCODER. ROBOTIC SPY RADIO.",
+            "ITU TELEPHONE ADPCM, 2 TO 5 BITS (ADPCM BITS). GRAINY TELEPHONE.",   // [ref]
+            "1-BIT DELTA MODULATION. SLEW, GROWL AND BUZZ.",
+            "TI TMS5220-STYLE LPC. TOY-ROBOT VOICE.",
+            "SOFTWARE AUTOMATIC MOUTH FORMANTS. MAKES ANY INPUT SING.",
+            "OKI MSM5205 4-BIT ADPCM. ARCADE CRUNCH.",
+            "G.711 8-BIT COMPANDING. GRITTY 8-BIT DRUMS.",
+            "E-MU SP-1200 STYLE 12-BIT SAMPLER. HIP-HOP CRUNCH.",
+            "GROUP 3 FAX, 1 BIT PER PIXEL. PRINTED SOUND.",
+            "REALAUDIO 14.4 STYLE. WATERY EARLY INTERNET.",
+            "16-BIT CD AUDIO. CLEAN UNTIL DAMAGED.",
+            "GSM FULL RATE (RPE-LTP). MOBILE PHONE.",
+            "MP3-ERA SPECTRAL CODEC. DIGITAL SMEAR.",
+            "20 MS VOICE PACKETS WITH LOSS CONCEALMENT. BROKEN CALLS." };
+        const int i = jlimit (0, 14, index); return Tip { String (n[i]), String (b[i]) + " (CLICK TO PICK, WHEEL)" };
+    }
+    if (id == ids::adpcm)       return T ("ADPCM BITS", "BITS PER SAMPLE FOR G.726: 2 TO 5 (16 TO 40 KBIT/S). FEWER BITS = GRAINIER. AUTO CODEC USES THE ENGINE'S OWN SETTING.");
+    if (id == ids::correction)  return T ("CORRECTION", "LINK-LEVEL ERROR CORRECTION (LAPM STYLE). WHILE THE LINE IS DECENT ERRORS BECOME SHORT STALLS INSTEAD OF GARBAGE; WHEN THE LINE IS TOO BAD IT GIVES UP. BIT ERR IS NEVER CORRECTED.");
+    if (id == ids::locut)       return T ("LO CUT", "HIGH-PASS ON THE DAMAGED SIGNAL. OFF AT THE LEFT END. (DRAG, DOUBLE-CLICK RESETS)");
+    if (id == ids::hicut)       return T ("HI CUT", "LOW-PASS ON THE DAMAGED SIGNAL. OFF AT THE RIGHT END. (DRAG, DOUBLE-CLICK RESETS)");
+    if (id == ids::phone)       return T ("PHONE", "FORCES THE 300 TO 3400 HZ TELEPHONE BAND.");
+    if (id == ids::corrupt)
+    {
+        static const char* n[5] = { "ALL", "PITCH", "GAIN", "SPECTRUM", "TIMING" };
+        static const char* b[5] = { "LINE ERRORS HIT THE CODEC BITSTREAM DIRECTLY.", "LINE ERRORS ONLY BEND THE PITCH.", "LINE ERRORS ONLY JUMP THE LEVEL.", "LINE ERRORS ONLY CARVE RANDOM SPECTRAL NOTCHES AND PEAKS.", "LINE ERRORS ONLY SLIP THE TIMING (REPEATED OR DROPPED SAMPLES)." };
+        const int i = jlimit (0, 4, index); return Tip { String ("CORRUPT: ") + n[i], String (b[i]) + " (CLICK TO PICK)" };
+    }
+
+    if (id == ids::hiss)        return T ("HISS", "WHITE LINE HISS ADDED AFTER THE CODEC. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::impulse)     return T ("IMPULSE", "CLICKS AND CRACKLES ON THE LINE. SCRATCH NOISE ON DISC. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::echo)        return T ("ECHO", "THE LINE'S ECHO. THE ECHO CANCELLER REMOVES MOST OF IT ONCE CONVERGED. (DRAG, WHEEL, DOUBLE-CLICK RESETS)");
+    if (id == ids::echocxl)     return T ("ECHO CXL", "HOW MUCH OF THE ECHO THE CANCELLER REMOVES. IT NEEDS SECONDS TO CONVERGE AFTER A RETRAIN AND DIVERGES WITH DRIFT, JITTER AND STORMS.");
+    if (id == ids::drift)       return T ("DRIFT HZ", "CARRIER FREQUENCY OFFSET IN HZ. SHIFTS THE WHOLE SPECTRUM: INHARMONIC, WARBLING TONES.");
+    if (id == ids::jitter)      return T ("JITTER", "WOBBLE OF THE SYMBOL CLOCK. SMEARED PITCH AND TIMING.");
+    if (id == ids::clockppm)    return T ("CLOCK PPM", "MISMATCH BETWEEN TRANSMIT AND RECEIVE CLOCKS, IN PARTS PER MILLION. THE RECEIVER PERIODICALLY REPEATS OR DROPS A SAMPLE.");
+    if (id == ids::line)        return T ("LINE", "HOW MUCH OF THE ENGINE'S BAND LIMIT IS APPLIED. 0% = FULL BANDWIDTH.");
+    if (id == ids::eqadapt)     return T ("EQ ADAPT", "HOW FAST THE EQUALIZER AND ECHO CANCELLER ADAPT. HIGH = SHORT RETRAINS AND FASTER ECHO CONVERGENCE.");
+    if (id == ids::monitor)     return T ("MONITOR", "HEAR WHAT THE LINE TOOK AWAY (DRY MINUS WET). 100% = ONLY THE DAMAGE.");
+    if (id == ids::weather)     return T ("WEATHER", "STORMS ON THE LINE DRIVEN BY A CHAOTIC (LORENZ) ATTRACTOR: NOISE, DRIFT AND CLICKS COME AND GO INSTEAD OF LOOPING.");
+    if (id == ids::wxspeed)     return T ("WX SPEED", "HOW FAST THE WEATHER CHANGES.");
+
+    if (id == ids::ingain)      return T ("IN GAIN", "LEVEL INTO THE MODEM. PUSH IT TO HEAR MORE OVERDRIVE.");
+    if (id == ids::outgain)     return T ("OUT GAIN", "LEVEL OUT OF THE PLUGIN.");
+    if (id == ids::conceal)
+    {
+        static const char* n[4] = { "AUTO", "MUTE", "REPEAT", "EXTRAP" };
+        static const char* b[4] = { "PICKS THE BEHAVIOUR FOR YOU (EXTRAPOLATE).", "SILENCE DURING A DROPOUT.", "REPEATS THE LAST FRAME DURING A DROPOUT.", "CONTINUES THE LAST FRAME AND FADES IT OUT DURING A DROPOUT." };
+        const int i = jlimit (0, 3, index); return Tip { String ("CONCEAL: ") + n[i], String (b[i]) + " (CLICK TO PICK)" };
+    }
+    if (id == ids::freeze)      return T ("FREEZE", "RANDOM SHORT FREEZES OF THE LINE. IT ALSO SETS THE LOOP LENGTH OF HOLD LINE.");
+    if (id == ids::dubs)        return T ("DUBS", "RUNS THE CODEC N TIMES IN A ROW (GENERATION LOSS, LIKE DUBBING A TAPE).");
+    if (id == ids::tone)        return T ("TONE", "TILT AROUND 900 HZ: DARKER (LEFT) TO BRIGHTER (RIGHT). FLAT IN THE MIDDLE.");
+    if (id == ids::width)       return T ("WIDTH", "STEREO WIDTH. 0% = MONO, 100% = AS IS, 200% = EXTRA WIDE.");
+    if (id == "program")        return T ("PROGRAM", "FACTORY PROGRAMS. CLICK THE NAME FOR THE LIST. INIT IS A TRANSPARENT STARTING POINT.");
+    if (id == "palette")        return T ("PALETTE", "COLOUR THEME OF THE SCREEN.");
+    if (id == "gear")           return T ("SETTINGS", "WINDOW SIZE AND PALETTE.");
+    if (id == "qamled")         return T ("CONSTELLATION", "SWITCHES THE CONSTELLATION STAGE ON ANY ENGINE ON OR OFF (SAME AS QAM ON ANY ENGINE).");
+    return {};
+}
+} // namespace tips

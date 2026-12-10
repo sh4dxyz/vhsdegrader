@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "Tooltips.h"
 
 using namespace juce;
 
@@ -229,6 +230,7 @@ void NatcomContent::paint (Graphics& g)
     paintCodec (g);
     paintOutput (g);
     paintHardware (g);
+    paintTooltip (g);
 }
 
 void NatcomContent::paintChassis (Graphics& g)
@@ -531,6 +533,12 @@ void NatcomContent::paintScope (Graphics& g)
     const auto& pl = pal();
     const Colour text = col (pl.text), dim = col (pl.dim), accent = col (pl.accent), line = col (pl.line), screen = col (pl.screen), a2 = col (pl.accent2);
     const auto& tele = proc.engine.tele;
+    {   // panel title follows the tab
+        static const char* titles[4] = { "CH1 CONSTELLATION", "CH1 WAVE", "CH1 TERRAIN", "CH1 SEGMENTS" };
+        g.setColour (col (pl.panel)); g.fillRect (410.0f, 102.0f, 200.0f, 9.0f);
+        drawText (g, titles[jlimit (0, 3, scopeMode)], 417.0f, 106.5f, 12.0f, text);
+    }
+    if (scopeMode == 2) { paintTerrainPanel (g); return; }
     const Rectangle<float> box (407, 140, 160, 176);
     g.setColour (Colours::black.withAlpha (0.55f)); g.fillRect (box);
     g.setColour (line); g.drawRect (box, 1.0f);
@@ -549,6 +557,21 @@ void NatcomContent::paintScope (Graphics& g)
         g.setColour (line); g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 1.0f);
         g.setColour (dim.withAlpha (0.8f)); g.drawLine (c.x - rad - 4, c.y, c.x + rad + 4, c.y, 0.8f); g.drawLine (c.x, c.y - rad - 4, c.x, c.y + rad + 4, 0.8f);
         for (int i = -7; i <= 7; ++i) { const float t = (float) i * rad / 7.0f; g.drawLine (c.x + t, c.y - 2, c.x + t, c.y + 2, 0.7f); g.drawLine (c.x - 2, c.y + t, c.x + 2, c.y + t, 0.7f); }
+        // ideal lattice of the selected constellation (faint)
+        {
+            g.setColour (dim.withAlpha (0.35f));
+            if (orderIdx == 1) { for (int k = 0; k < 8; ++k) { const float a = (float) k * 0.785398f; g.fillEllipse (c.x + std::cos (a) * rad * 0.7f - 1.0f, c.y - std::sin (a) * rad * 0.7f - 1.0f, 2.0f, 2.0f); } }
+            else
+            {
+                const int L = natcom::orderLevels (orderIdx);
+                for (int a = 0; a < L; ++a) for (int b = 0; b < L; ++b)
+                {
+                    if (L == 6 && (a == 0 || a == 5) && (b == 0 || b == 5)) continue;
+                    const float u = (float) a * 2.0f / (float) (L - 1) - 1.0f, v = (float) b * 2.0f / (float) (L - 1) - 1.0f;
+                    g.fillEllipse (c.x + u * rad * 0.78f - 1.0f, c.y - v * rad * 0.78f - 1.0f, 2.0f, 2.0f);
+                }
+            }
+        }
         // constellation points
         const int w = tele.constW.load();
         const int n = natcom::Telemetry::kConst;
@@ -649,22 +672,44 @@ void NatcomContent::paintModem (Graphics& g)
         drawText (g, names[i], cx, 346, 10.5f, dim, Justification::centred, 24.0f);
     }
 
-    // terminal
-    const int maxLines = 4;
-    for (int i = 0; i < (int) term.size() && i < 10; ++i)
+    // terminal (last 5 lines; "TRAINING|nn" draws a progress bar)
     {
-        const int from = jmax (0, (int) term.size() - maxLines);
-        if (i < from) continue;
-        drawText (g, term[(size_t) i], 59, 365 + (float) (i - from) * 17.0f, 15.0f, i == (int) term.size() - 1 ? text : text.withAlpha (0.55f), Justification::centredLeft, 320.0f);
+        const int maxLines = 5, from = jmax (0, (int) term.size() - maxLines);
+        for (int i = from; i < (int) term.size(); ++i)
+        {
+            const float y = 364.0f + (float) (i - from) * 15.5f;
+            const Colour c = i == (int) term.size() - 1 ? text : text.withAlpha (0.6f);
+            const String& line = term[(size_t) i];
+            if (line.startsWith ("TRAINING|"))
+            {
+                const int pct = line.fromFirstOccurrenceOf ("|", false, false).getIntValue();
+                drawText (g, "TRAINING", 59, y, 14.0f, c, Justification::centredLeft, 100.0f);
+                for (int k = 0; k < 10; ++k) { g.setColour (k * 10 < pct ? accent : col (pl.line).withAlpha (0.7f)); g.fillRect (127.0f + (float) k * 9.0f, y - 5.0f, 7.0f, 10.0f); }
+                drawText (g, String (pct) + "%", 225, y, 14.0f, c, Justification::centredLeft, 60.0f);
+            }
+            else drawText (g, line, 59, y, 14.0f, c, Justification::centredLeft, 320.0f);
+        }
     }
-    // status bar
+    // status bar (replaced by the hint of a hovered hardware button, like the original)
     const Rectangle<float> bar (59, 446, 325, 17);
+    if (hoverW != nullptr && hoverW->kind == Kind::HwButton && !hoverW->cell && hoverW->prm != nullptr)
+    {
+        const auto tp = tips::tipFor (hoverW->prm->paramID, 0);
+        g.setColour (Colours::black.withAlpha (0.85f)); g.fillRect (bar);
+        g.setColour (col (pl.line)); g.drawRect (bar, 1.0f);
+        String hint = tp.body.upToFirstOccurrenceOf (". ", false, false).upToFirstOccurrenceOf (".", false, false);
+        drawText (g, tp.title, 64, 454.5f, 11.0f, dim, Justification::centredLeft, 90.0f);
+        drawText (g, hint, 64.0f + 7.0f * (float) tp.title.length() + 10.0f, 454.5f, 11.0f, col (pl.accent2), Justification::centredLeft, 320.0f);
+        return;
+    }
     g.setColour (accent); g.fillRect (bar);
     const int si = indexOf (P (ids::speed));
     const uint32_t secs = tele.onlineSeconds.load();
     String st = state == natcom::kOnline ? "ONLINE" : (state == natcom::kRetrain ? "RETRAIN" : "NO CARRIER");
     String tm = String::formatted ("%02d:%02d:%02d", (int) (secs / 3600), (int) ((secs / 60) % 60), (int) (secs % 60));
-    drawText (g, "ANSI|" + choices::speed[si] + " N81|FDX|" + st + " " + tm, 64, 454.5f, 11.0f, screen, Justification::centredLeft, 320.0f);
+    const int eng = indexOf (P (ids::engine));
+    const String spd = eng <= natcom::kV90 ? String (roundToInt (natcom::nearestValidSpeed (eng, choices::speedValues[si]))) : choices::speed[si];
+    drawText (g, "ANSI|" + spd + " N81|FDX|" + st + " " + tm, 64, 454.5f, 11.0f, screen, Justification::centredLeft, 320.0f);
     (void) dim;
 }
 
@@ -844,6 +889,98 @@ void NatcomContent::paintHardware (Graphics& g)
 }
 
 //==============================================================================
+void NatcomContent::paintTerrainPanel (Graphics& g)
+{
+    const auto& pl = pal();
+    const Colour text = col (pl.text), dim = col (pl.dim), accent = col (pl.accent), line = col (pl.line), a2 = col (pl.accent2), warn = col (pl.warn);
+    const auto& tele = proc.engine.tele;
+    const Rectangle<float> area (407, 140, 280, 196);
+    g.setColour (Colours::black.withAlpha (0.55f)); g.fillRect (area);
+    g.setColour (line); g.drawRect (area, 1.0f);
+    drawText (g, "F / T / DB", 411, 147, 10.0f, dim);
+    const float sig = jlimit (0.0f, 1.0f, (outShown + 48.0f) / 48.0f);
+    drawText (g, "[SIGNAL..] [" + String (roundToInt (sig * 100.0f)) + "%]", 683, 147, 10.0f, text, Justification::centredRight, 140.0f);
+    // terrain
+    const int rows = (int) terrain.size();
+    for (int r = 0; r < rows; ++r)
+    {
+        const auto& row = terrain[(size_t) r];
+        Path p; const float y0 = 226.0f - (float) (rows - 1 - r) * 2.6f; const float inset = (float) (rows - 1 - r) * 0.9f;
+        for (int b = 0; b < 48; ++b)
+        {
+            const float x = 414.0f + inset + (float) b * ((266.0f - inset * 2.0f) / 47.0f);
+            const float y = y0 - row[(size_t) b] * 44.0f;
+            if (b == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        }
+        Path fill (p); fill.lineTo (680.0f - inset, y0 + 2.0f); fill.lineTo (414.0f + inset, y0 + 2.0f); fill.closeSubPath();
+        g.setColour (col (pl.screen)); g.fillPath (fill);
+        g.setColour (Colour::fromHSV (0.95f - 0.12f * (float) (rows - 1 - r) / (float) jmax (1, rows), 0.55f, 0.95f, 0.25f + 0.75f * (float) r / (float) jmax (1, rows)));
+        g.strokePath (p, PathStrokeType (1.0f));
+    }
+    // frequency axis: 100 Hz .. 6 kHz (log)
+    const float fx0 = 414.0f, fw = 266.0f;
+    auto fxOf = [&] (float hz) { return fx0 + std::log (hz / 100.0f) / std::log (60.0f) * fw; };
+    drawText (g, "HZ", 411, 238, 9.5f, dim);
+    for (auto t : { std::pair<float, const char*> { 100.0f, "100" }, { 300.0f, "300" }, { 1000.0f, "1K" }, { 3000.0f, "3K" }, { 6000.0f, "6.0K" } })
+    { drawText (g, t.second, fxOf (t.first), 238, 9.5f, text, t.first >= 6000.0f ? Justification::centredRight : Justification::centred, 30.0f); g.setColour (dim); g.drawLine (fxOf (t.first), 229.0f, fxOf (t.first), 232.0f, 1.0f); }
+    // line stream
+    drawText (g, "LINE STREAM", 411, 252, 9.5f, text);
+    const Rectangle<float> gr (409, 258, 140, 62);
+    g.setColour (line.withAlpha (0.8f)); g.drawRect (gr, 1.0f);
+    auto series = [&] (const std::vector<float>& h, Colour c)
+    {
+        if (h.size() < 2) return; Path p;
+        for (size_t i = 0; i < h.size(); ++i) { const float x = gr.getX() + 2.0f + (float) i * (gr.getWidth() - 4.0f) / 119.0f, y = gr.getBottom() - 3.0f - jlimit (0.0f, 1.0f, h[i]) * (gr.getHeight() - 6.0f); if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+        g.setColour (c); g.strokePath (p, PathStrokeType (1.1f));
+    };
+    series (hSnr, text); series (hBer, warn); series (hLoss, accent);
+    drawText (g, "-SNR", 411, 329, 9.0f, text); drawText (g, "-BER", 446, 329, 9.0f, warn); drawText (g, "-LOSS", 481, 329, 9.0f, accent);
+    // line terrain meters
+    drawText (g, "LINE TERRAIN", 557, 252, 9.5f, text);
+    const int state = tele.state.load();
+    const float snr = tele.snr.load(), storm = tele.storm.load();
+    const float loss = state != natcom::kOnline ? 1.0f : (tele.stallFlash.load() > 0 ? 0.5f : 0.0f);
+    const float noiseV = jlimit (0.0f, 1.0f, (50.0f - snr) / 50.0f);
+    const float jit = jlimit (0.0f, 1.0f, realOf (P (ids::jitter)) + storm * 0.5f);
+    const float drift = jlimit (0.0f, 1.0f, std::abs (realOf (P (ids::drift))) / 50.0f + storm * 0.3f);
+    struct M { const char* n; float v; Colour c; };
+    const M ms[5] = { { "SIGNAL", sig, text }, { "LOSS", loss, accent }, { "NOISE", noiseV, warn }, { "JITTER", jit, a2 }, { "DRIFT", drift, dim } };
+    for (int r = 0; r < 5; ++r)
+    {
+        const float y = 268.0f + (float) r * 13.0f;
+        drawText (g, ms[r].n, 557, y, 9.5f, dim);
+        for (int k = 0; k < 12; ++k) { g.setColour ((float) k / 12.0f < ms[r].v ? ms[r].c.withAlpha (0.9f) : line.withAlpha (0.45f)); g.fillRect (606.0f + (float) k * 6.2f, y - 4.0f, 4.6f, 8.0f); }
+    }
+}
+
+void NatcomContent::paintTooltip (Graphics& g)
+{
+    if (hoverW == nullptr || active != nullptr || hoverFrames < 12) return;
+    juce::String id; int idx = hoverW->index;
+    if (hoverW->kind == Kind::Tab) id = "tab";
+    else if (hoverW->kind == Kind::Name || (hoverW->label == "prog")) id = "program";
+    else if (hoverW->label == "pal") id = "palette";
+    else if (hoverW->label == "model") id = ids::model;
+    else if (hoverW->kind == Kind::Gear) id = "gear";
+    else if (hoverW->kind == Kind::Toggle && hoverW->index == 1) id = "qamled";
+    else if (hoverW->prm != nullptr) id = hoverW->prm->paramID;
+    const auto tp = tips::tipFor (id, idx);
+    if (!tp.valid()) return;
+    const auto& pl = pal();
+    AttributedString as;
+    as.setWordWrap (AttributedString::byWord);
+    as.append (tp.title + ": ", font (8.6f), col (pl.accent2));
+    as.append (tp.body, font (8.6f), Colours::white);
+    TextLayout layout; layout.createLayout (as, 236.0f);
+    const float w = layout.getWidth() + 12.0f, h = layout.getHeight() + 10.0f;
+    float x = hoverPos.x + 14.0f, y = hoverPos.y + 16.0f;
+    x = jlimit (4.0f, (float) W - w - 4.0f, x); if (y + h > (float) H - 4.0f) y = hoverPos.y - h - 8.0f;
+    g.setColour (Colours::black.withAlpha (0.94f)); g.fillRect (x, y, w, h);
+    g.setColour (col (pl.line).withAlpha (0.8f)); g.drawRect (x, y, w, h, 0.8f);
+    layout.draw (g, Rectangle<float> (x + 6.0f, y + 5.0f, w - 12.0f, h - 10.0f));
+}
+
+//==============================================================================
 // Interaction
 // speeds offered by the selected engine (e.g. V.22BIS: 1200 / 2400, V.34: 24000..33600, V.90: 33333..53333)
 static std::vector<int> validSpeedIndices (int engine)
@@ -883,7 +1020,24 @@ NatcomContent::Widget* NatcomContent::hit (Point<float> pt)
     return nullptr;
 }
 
-void NatcomContent::mouseMove (const MouseEvent&) {}
+void NatcomContent::mouseMove (const MouseEvent& e)
+{
+    const Widget* w = hit (e.position);
+    if (w != hoverW) { hoverW = w; hoverFrames = 0; }
+    hoverPos = e.position;
+}
+void NatcomContent::debugSetView (int scopeTab, float hx, float hy)
+{
+    scopeMode = scopeTab;
+    if (hx >= 0.0f) { hoverW = hit ({ hx, hy }); hoverPos = { hx, hy }; hoverFrames = 40; }
+}
+void NatcomContent::mouseExit (const MouseEvent&) { hoverW = nullptr; hoverFrames = 0; }
+
+// ORDER only matters when the constellation stage runs: on any engine other than QAM, touching it switches QAM ON ANY ENGINE on
+void NatcomContent::touchOrder()
+{
+    if (indexOf (P (ids::engine)) != natcom::kQam && P (ids::qamany)->getValue() < 0.5f) setReal (P (ids::qamany), 1.0f);
+}
 
 void NatcomContent::mouseDown (const MouseEvent& e)
 {
@@ -942,6 +1096,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             break;
         }
         case Kind::Knob: case Kind::Stripe: case Kind::Field: case Kind::Fader:
+            if (w->prm->paramID == ids::order) touchOrder();
             w->prm->beginChangeGesture(); dragStartNorm = w->prm->getValue();
             if (w->kind == Kind::Stripe || w->kind == Kind::Fader)
             {
@@ -992,48 +1147,77 @@ void NatcomContent::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails
     if (auto* w = hit (e.position))
         if (w->prm && (w->kind == Kind::Knob || w->kind == Kind::Stripe || w->kind == Kind::Field || w->kind == Kind::Fader))
         {
-            if (w->stepped) { setReal (w->prm, (float) jlimit (0, 5, indexOf (w->prm) + (d.deltaY > 0 ? 1 : -1))); return; }
+            if (w->stepped) { touchOrder(); setReal (w->prm, (float) jlimit (0, 5, indexOf (w->prm) + (d.deltaY > 0 ? 1 : -1))); return; }
             w->prm->beginChangeGesture(); setNorm (w->prm, w->prm->getValue() + d.deltaY * 0.08f * (e.mods.isShiftDown() ? 0.2f : 1.0f)); w->prm->endChangeGesture();
         }
 }
 
 //==============================================================================
+void NatcomContent::logLine (const String& l) { term.push_back (l); while (term.size() > 16) term.erase (term.begin()); }
+
 void NatcomContent::timerCallback()
 {
     ++frame;
+    if (hoverW != nullptr) ++hoverFrames;
     const auto& tele = proc.engine.tele;
     inShown += 0.5f * (tele.inDb.load() - inShown); outShown += 0.5f * (tele.outDb.load() - outShown);
-    // terminal log
+
     const int state = tele.state.load();
     const int engine = indexOf (P (ids::engine)); const int sp = indexOf (P (ids::speed));
-    auto connectLine = [&] { return "CONNECT " + choices::speed[sp] + "/" + String (natcom::engineInfo (engine).name) + " LAPM"; };
-    if (lastState == -1) { pendingLine = connectLine(); termTyping = 0; lastState = state; lastEngine = engine; lastSpeed = sp; }
+    const bool byp = P (ids::bypass)->getValue() > 0.5f, hold = P (ids::hold)->getValue() > 0.5f, drop = P (ids::drop)->getValue() > 0.5f;
+    const String speedTxt = engine <= natcom::kV90 ? String (roundToInt (natcom::nearestValidSpeed (engine, choices::speedValues[sp]))) : choices::speed[sp];
+    const String connectLine = "CONNECT " + speedTxt + "/" + String (natcom::engineInfo (engine).name) + " LAPM";
+    String codecName;
+    {
+        const int c = jlimit (0, choices::codec.size() - 1, tele.codecShown.load());
+        codecName = choices::codec[c];
+        if (c == natcom::kG726) codecName = "G.726 " + String (indexOf (P (ids::codec)) == 0 ? natcom::engineInfo (engine).adpcmBits : 2 + indexOf (P (ids::adpcm))) + "BIT";
+    }
+    if (lastState == -1)
+    {
+        pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0;
+        lastState = state; lastEngine = engine; lastSpeed = sp; lastCodecLine = codecName; lastBypass = byp; lastHold = hold; lastDrop = drop;
+    }
+    if (byp != lastBypass) { logLine (byp ? "BYPASS ON" : "BYPASS OFF"); lastBypass = byp; }
+    if (hold != lastHold) { logLine (hold ? "HOLD LINE ON" : "HOLD LINE OFF"); lastHold = hold; }
+    if (drop != lastDrop) { logLine (drop ? "DROP ON" : "DROP OFF"); lastDrop = drop; }
     if (state != lastState)
     {
-        if (state == natcom::kLost) { term.push_back ("NO CARRIER"); }
-        else if (state == natcom::kRetrain) { term.push_back ("+++ATH1"); term.push_back ("RETRAIN " + choices::speed[sp] + "..."); }
-        else { pendingLine = connectLine(); termTyping = 0; }
+        if (state == natcom::kLost) logLine ("NO CARRIER");
+        else if (state == natcom::kRetrain) { logLine ("ATO RETRAIN"); logLine ("RETRAIN REQUESTED"); logLine ("TRAINING|0"); }
+        else { pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0; }
         lastState = state;
     }
-    else if (engine != lastEngine || sp != lastSpeed) { term.push_back ("ATDT " + String (natcom::engineInfo (engine).name)); pendingLine = connectLine(); termTyping = 0; lastEngine = engine; lastSpeed = sp; }
+    else if (engine != lastEngine || sp != lastSpeed)
+    {
+        logLine ("ATDT " + String (natcom::engineInfo (engine).name)); pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0;
+        lastEngine = engine; lastSpeed = sp; lastCodecLine = codecName;
+    }
+    else if (codecName != lastCodecLine) { logLine ("CODEC=" + codecName); lastCodecLine = codecName; }
+    if (state == natcom::kRetrain)
+        for (int i = (int) term.size() - 1; i >= 0; --i)
+            if (term[(size_t) i].startsWith ("TRAINING|")) { term[(size_t) i] = "TRAINING|" + String (roundToInt (tele.retrainProgress.load() * 100.0f)); break; }
     if (pendingLine.isNotEmpty() && frame % 2 == 0)
     {
         termTyping += 3;
-        if (termTyping >= pendingLine.length()) { term.push_back (pendingLine); pendingLine = {}; }
+        if (termTyping >= pendingLine.length()) { logLine (pendingLine); pendingLine = {}; if (pendingAfter.isNotEmpty()) { logLine (pendingAfter); pendingAfter = {}; } }
     }
-    while (term.size() > 14) term.erase (term.begin());
-    // terrain
+
+    // line histories for the TERRAIN view
+    if (frame % 3 == 0)
+    {
+        const float snr = tele.snr.load(), ber = tele.ber.load();
+        hSnr.push_back (jlimit (0.0f, 1.0f, snr / 60.0f));
+        hBer.push_back (ber < 1.0e-9f ? 0.0f : jlimit (0.0f, 1.0f, (std::log10 (ber) + 7.0f) / 7.0f));
+        hLoss.push_back (state != natcom::kOnline ? 1.0f : (tele.stallFlash.load() > 0 ? 0.5f : 0.0f));
+        for (auto* h : { &hSnr, &hBer, &hLoss }) while (h->size() > 120) h->erase (h->begin());
+    }
+    // terrain rows come from the engine's 48-band spectrum
     if (scopeMode == 2 && frame % 2 == 0)
     {
         std::array<float, 48> row {};
-        const int n = natcom::Telemetry::kWave; const int w = tele.waveW.load();
-        for (int b = 0; b < 48; ++b)
-        {
-            const float f = 80.0f * std::pow (60.0f, (float) b / 47.0f) / 22050.0f * 3.14159f; float re = 0, im = 0;
-            for (int i = 0; i < 256; ++i) { const float s = tele.wave[(w - 1 - i + n * 2) % n] * (0.5f - 0.5f * std::cos (6.28318f * (float) i / 255.0f)); re += s * std::cos (f * (float) i * 8.0f); im += s * std::sin (f * (float) i * 8.0f); }
-            row[(size_t) b] = jlimit (0.0f, 1.0f, std::sqrt (re * re + im * im) * 0.08f);
-        }
-        terrain.push_back (row); if (terrain.size() > 18) terrain.erase (terrain.begin());
+        for (int b = 0; b < 48; ++b) row[(size_t) b] = jlimit (0.0f, 1.0f, (20.0f * std::log10 (tele.spec[b] + 1.0e-6f) + 62.0f) / 46.0f);
+        terrain.push_back (row); if (terrain.size() > 22) terrain.erase (terrain.begin());
     }
     repaint();
 }

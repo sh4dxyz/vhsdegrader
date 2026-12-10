@@ -24,8 +24,11 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     std::function<void (float)> onScaleRequested;
+    void debugSetView (int scopeTab, float hx, float hy);   // used by the offline screenshot tool
+
 
 private:
     enum class Kind { Item, Field, Stripe, Toggle, Push, ArrowL, ArrowR, Knob, HwButton, Fader, Tab, Name, Gear, Custom };
@@ -67,6 +70,10 @@ private:
     void paintCodec (juce::Graphics&);
     void paintOutput (juce::Graphics&);
     void paintHardware (juce::Graphics&);
+    void paintTooltip (juce::Graphics&);
+    void paintTerrainPanel (juce::Graphics&);
+    void touchOrder();
+    void logLine (const juce::String&);
     void paintKnob (juce::Graphics&, const Widget&);
     void paintStripe (juce::Graphics&, const Widget&);
     void drawText (juce::Graphics&, const juce::String&, float x, float y, float h, juce::Colour, juce::Justification j = juce::Justification::centredLeft, float w = 200.0f, bool bold = false);
@@ -97,6 +104,9 @@ private:
     std::vector<std::array<float, 48>> terrain;
     std::array<float, 48> spectrumNow {};
     int lastWaveW = 0, frame = 0;
+    const Widget* hoverW = nullptr; juce::Point<float> hoverPos; int hoverFrames = 0;
+    bool lastBypass = false, lastHold = false, lastDrop = false; juce::String lastCodecLine, pendingAfter;
+    std::vector<float> hSnr, hBer, hLoss;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NatcomContent)
 };
 

@@ -98,10 +98,11 @@ struct HostInfo { double bpm = 120.0; double ppq = 0.0; bool hasPpq = false; boo
 struct Telemetry
 {
     static constexpr int kConst = 384, kWave = 1024, kSeg = 96;
-    std::atomic<float> snr { 40.0f }, ber { 0.0f }, evm { 0.0f }, baud { 2400.0f }, inDb { -90.0f }, outDb { -90.0f }, latencyMs { 0.0f }, storm { 0.0f };
+    std::atomic<float> retrainProgress { 0.0f }, snr { 40.0f }, ber { 0.0f }, evm { 0.0f }, baud { 2400.0f }, inDb { -90.0f }, outDb { -90.0f }, latencyMs { 0.0f }, storm { 0.0f };
     std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, stallFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
     std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 };
-    float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {};
+    static constexpr int kSpec = 48;
+    float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {}, spec[kSpec] {};
     uint8_t seg[kSeg] {};
 };
 
@@ -214,7 +215,7 @@ struct Channel
     DelayLine wetHist;
     float wetGain = 1.0f, holdGain = 0.0f, concealAmp = 1.0f;
     float monLp = 0;
-    int slipDup = 0; Biquad spec; float specCache = 0;
+    int slipDup = 0; Biquad spec; float specCache = 0; float dubPrev[4] {};
 };
 
 //==============================================================================
@@ -243,6 +244,7 @@ public:
             ch.modem.rng = Rng (5000u + (uint32_t) c * 104729u);
             ch.media.rng = Rng (77u + (uint32_t) c * 3571u);
         }
+        for (int b = 0; b < Telemetry::kSpec; ++b) { specBp[b].bandpass (fs, 100.0f * std::pow (60.0f, (float) b / 47.0f), 7.0f); specEnv[b] = 0.0f; }
         shared.rng = Rng (0xC0FFEEu);
         hsHp1.highpass (fs, 300.0f); hsHp2.highpass (fs, 300.0f); hsLp1.lowpass (fs, 3400.0f); hsLp2.lowpass (fs, 3400.0f);
         cachedEngine = -1; cachedCodec = -1; cachedFc = -1; cachedBand = -1;
@@ -320,6 +322,10 @@ public:
                 outPeak = std::max (outPeak, std::fabs (v));
                 io[c][i] = v;
             }
+            {   // 48-band log spectrum of the output (100 Hz .. 6 kHz) for the TERRAIN view
+                const float mono = 0.5f * (io[0][i] + io[1][i]);
+                for (int b = 0; b < Telemetry::kSpec; ++b) { const float y = specBp[b].tick (mono); specEnv[b] += 0.0025f * (std::fabs (y) - specEnv[b]); }
+            }
             if ((waveDiv++ & 7) == 0)
             {
                 const int w = tele.waveW.load (std::memory_order_relaxed);
@@ -327,6 +333,7 @@ public:
                 tele.waveW.store ((w + 1) % Telemetry::kWave, std::memory_order_relaxed);
             }
         }
+        for (int b = 0; b < Telemetry::kSpec; ++b) tele.spec[b] = specEnv[b];
         const float dbIn = 20.0f * std::log10 (inPeak + 1.0e-6f), dbOut = 20.0f * std::log10 (outPeak + 1.0e-6f);
         tele.inDb.store (std::max (dbIn, tele.inDb.load() - 1.5f)); tele.outDb.store (std::max (dbOut, tele.outDb.load() - 1.5f));
     }
@@ -343,7 +350,7 @@ private:
     // runtime derived
     int engine = kV32bis, codecId = kG726, dubs = 1, fifoPrefill = 64, fifoLimit = 128;
     float fc = 8000.0f, txStep = 0.18f, rxStep = 0.18f;
-    float effPunch = 0.0f; bool lineBypass = false;
+    float effPunch = 0.0f, echoConv = 0.0f; bool lineBypass = false;
     int cachedLineModel = -1; float modelHi = 3700.0f, evtScale = 1.0f;
     float echoGain = 0, echoDelay = 0.2f, hissAmt = 0, impRate = 0, impAmp = 0;
     bool modemOn = true, bandActive = false, keepActive = false, vaporOn = false;
@@ -351,6 +358,7 @@ private:
     float vaporCh = 0, wowLfo = 0, wowLfo2 = 0, retrainAmp = 0;
     float evmSmooth = 0.02f, berSmooth = 0, berWindowBits = 0, berWindowErr = 0;
     uint64_t lastBits[2] = {}, lastFlips[2] = {};
+    Biquad specBp[Telemetry::kSpec]; float specEnv[Telemetry::kSpec] {};
     int segCounter = 0, segErr = 0, errFlashCtr = 0;
     uint32_t onlineAccum = 0;
 
@@ -436,20 +444,22 @@ private:
         float snr = 8.0f + 40.0f * std::pow (clampf (p.connection, 0.0f, 1.0f), 0.8f) - p.noise * 34.0f - storm * 16.0f - p.jitter * 5.0f;
         S.snrDb = clampf (snr, -5.0f, 60.0f);
         S.berTheory = theoreticalBer (S.snrDb, p.order);
-        float ber = S.berTheory + std::pow (p.bitErr, 2.3f) * 0.09f + storm * storm * 0.01f;
-        if (!modemOn) ber = std::pow (p.bitErr, 2.0f) * 0.12f + (1.0f - p.connection) * 0.01f * (p.connection < 0.5f ? 1.0f : 0.0f);
-        const float berTot = clampf (ber, 0.0f, 0.3f);
+        float berLine = S.berTheory + storm * storm * 0.01f;
+        float berExtra = std::pow (p.bitErr, 2.3f) * 0.09f;
+        if (!modemOn) { berLine = (1.0f - p.connection) * 0.01f * (p.connection < 0.5f ? 1.0f : 0.0f); berExtra = std::pow (p.bitErr, 2.0f) * 0.12f; }
+        berLine = clampf (berLine, 0.0f, 0.3f); berExtra = clampf (berExtra, 0.0f, 0.3f);
+        const float berTot = clampf (berLine + berExtra, 0.0f, 0.3f);
         S.berCodec = berTot;
-        // How errors reach the sound:
-        //   CORRECTION on  -> the link layer (LAPM/MNP style CRC + retransmit) removes bad bits: each error event becomes a short stall (repeat + resync)
+        // BIT ERR = extra RAW bit errors straight into the codec bitstream, always (nothing corrects them).
+        // Errors caused by the line itself go through the link layer / CORRUPT routing:
+        //   CORRECTION on  -> a decent line is corrected: each error event becomes a short stall (repeat + resync); a bad line (> ~2% BER) overwhelms it
         //   CORRUPT = ALL  -> raw bit errors inside the codec bitstream
-        //   CORRUPT = PITCH / GAIN / SPECTRUM / TIMING -> every error event damages only that aspect of the signal
-        // The link layer can only correct a line that is still reasonable: above ~2% raw BER it is overwhelmed and the garbage gets through.
-        const float pCorr = p.correction ? clampf (1.0f - berTot / 0.02f, 0.0f, 1.0f) : 0.0f;
+        //   CORRUPT = PITCH / GAIN / SPECTRUM / TIMING -> every line-error event damages only that aspect of the signal
+        const float pCorr = p.correction ? clampf (1.0f - berLine / 0.02f, 0.0f, 1.0f) : 0.0f;
         const bool rawBits = p.corrupt == kCorAll;
-        for (auto& ch : chan) ch.em.ber = rawBits ? berTot * (1.0f - pCorr) : 0.0f;
+        for (auto& ch : chan) ch.em.ber = berExtra + (rawBits ? berLine * (1.0f - pCorr) : 0.0f);
         {
-            const float eventsPerSec = std::min (40.0f, berTot * 4.0f * fc / 6.0f);
+            const float eventsPerSec = std::min (40.0f, berLine * 4.0f * fc / 6.0f);
             if (S.rng.uni() < eventsPerSec * dt && (pCorr > 0.0f || !rawBits))
             {
                 errFlashCtr = (int) (0.09f * fs / blockSamples);
@@ -501,7 +511,10 @@ private:
 
         // line parameters
         const float conv = clampf (1.0f - std::fabs (p.drift) / 20.0f - p.jitter * 2.0f - storm * 0.6f, 0.0f, 1.0f);
-        echoGain = p.echo * (1.0f - p.echoCxl * conv * clampf (p.eqAdapt, 0.0f, 1.0f));
+        // the canceller learns the echo path: it converges within a few seconds (faster with EQ ADAPT) and un-learns when the line moves (drift / jitter / storms)
+        const float tau = 4.0f / clampf (p.eqAdapt, 0.25f, 4.0f);
+        echoConv += (conv - echoConv) * (1.0f - std::exp (-dt / (conv > echoConv ? tau : 0.6f)));
+        echoGain = p.echo * std::max (0.12f, 1.0f - p.echoCxl * echoConv);
         echoDelay = (0.11f + 0.14f * (1.0f - p.line * 0.5f)) * fc;
         hissAmt = std::pow (p.hiss, 1.4f) * 0.1f + (engine == kRadio ? 0.012f * (1.0f - p.connection) : 0.0f);
         impRate = (p.impulse * p.impulse * 40.0f + storm * p.impulse * 60.0f + (engine == kDisc ? (1.0f - p.connection) * 3.0f : 0.0f)) / fc;
@@ -579,6 +592,7 @@ private:
         }
         S.state = (S.lostRemain > 0) ? kLost : (S.retrainRemain > 0 ? kRetrain : kOnline);
         tele.state.store (S.state);
+        tele.retrainProgress.store (S.state == kRetrain ? 1.0f - (float) S.retrainRemain / (float) std::max (1, S.retrainTotal) : (S.state == kOnline ? 1.0f : 0.0f));
         tele.snr.store (tele.snr.load() + 0.2f * (measuredSnr - tele.snr.load()));
         tele.baud.store (S.baudHz); tele.modOrder.store (p.order);
 
@@ -587,7 +601,7 @@ private:
             uint64_t bt = 0, bf = 0;
             for (int c = 0; c < 2; ++c) { bt += chan[c].em.bitsTotal - lastBits[c]; bf += chan[c].em.bitsFlipped - lastFlips[c]; lastBits[c] = chan[c].em.bitsTotal; lastFlips[c] = chan[c].em.bitsFlipped; }
             berWindowBits = berWindowBits * 0.995f + (float) bt; berWindowErr = berWindowErr * 0.995f + (float) bf;
-            tele.ber.store (rawBits ? (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) : berTot * (1.0f - pCorr));
+            tele.ber.store ((berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) + (rawBits ? 0.0f : berLine * (1.0f - pCorr)));
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
@@ -624,7 +638,7 @@ private:
         Shared& S = shared;
         const float speedFactor = 0.75f + 0.5f * clampf (p.speed / 56000.0f, 0.0f, 1.0f);
         const float secs = clampf (1.1f * speedFactor / clampf (p.eqAdapt, 0.25f, 4.0f), 0.25f, 4.0f);
-        S.retrainTotal = std::max (1, (int) (secs * fs)); S.retrainRemain = S.retrainTotal; S.lostRemain = 0;
+        S.retrainTotal = std::max (1, (int) (secs * fs)); S.retrainRemain = S.retrainTotal; S.lostRemain = 0; echoConv = 0.0f;
         tele.retrains.store (tele.retrains.load() + 1);
         tele.onlineSeconds.store (0); onlineAccum = 0;
         for (auto& ch : chan) ch.em.rng.s ^= 0x5A5A5A5u;
@@ -886,7 +900,11 @@ private:
     {
         Shared& S = shared;
         float y = v;
-        for (int d = 0; d < dubs; ++d) y = ch.codecs[codecId][d]->tick (y, ch.em);
+        for (int d = 0; d < dubs; ++d)
+        {
+            if (d > 0) { const float prevIn = ch.dubPrev[d]; ch.dubPrev[d] = y; y = 0.62f * y + 0.38f * prevIn; y *= 0.985f; }   // misaligned re-encode: fractional offset + slight loss
+            y = ch.codecs[codecId][d]->tick (y, ch.em);
+        }
         if (modemOn) y = modemTick (ch, ci, y, p);
         y = lineTick (ch, ci, y, p);
         return y;
