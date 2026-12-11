@@ -724,7 +724,7 @@ struct Lpc10Ref : Codec
         uint32_t m0 = em.mask (27), m1 = em.mask (27);
         for (int i = 0; i < 27; ++i) { bits[i] ^= (int32_t) ((m0 >> i) & 1u); bits[27 + i] ^= (int32_t) ((m1 >> i) & 1u); }
         ref::lpc10Decode (dec, bits, out);
-        for (auto& v : out) v = softClip (sanitize (v) * 2.4f);   // the reference synthesiser is quiet on music: makeup gain
+        for (auto& v : out) v = softClip (sanitize (v) * 1.7f);   // the reference synthesiser is quiet on music: makeup gain
     }
 };
 
@@ -757,7 +757,7 @@ inline float codecForcedRate (int id)
     switch (id)
     {
         case kSp1200: return 26040.0f;
-        case kFaxT4:  return 4000.0f;
+        case kFaxT4:  return 24000.0f;
         case kRa144:  return 11025.0f;
         case kMp3:    return 22050.0f;
         case kVoip:   return 16000.0f;

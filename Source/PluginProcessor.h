@@ -3,7 +3,7 @@
 #include "Parameters.h"
 #include "Presets.h"
 
-class NatcomProcessor : public juce::AudioProcessor
+class NatcomProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     NatcomProcessor();
@@ -37,6 +37,8 @@ public:
     std::atomic<float> uiScale { 1.0f };
 
 private:
+    void handleAsyncUpdate() override;
+    std::atomic<int> reportedLatency { -1 };
     pdefs::Reader reader;
     int currentProgram = 1;
     juce::AudioBuffer<float> monoScratch;

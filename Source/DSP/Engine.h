@@ -17,19 +17,19 @@ struct EngineInfo { const char* name; const char* sub; float rate; int codec; fl
 inline const EngineInfo& engineInfo (int i)
 {
     static const EngineInfo t[kNumEngines] = {
-        { "BELL103",  "FSK 300",       8000.0f, kCvsd,       40.0f, 2000.0f, 4, true  },
+        { "BELL103",  "FSK 300",       8000.0f, kCvsd,       40.0f, 1300.0f, 4, true  },
         { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3300.0f, 4, true  },
         { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3400.0f, 2, true  },
-        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3700.0f, 4, true  },
-        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 5800.0f, 4, true  },
-        { "FAX",      "V.17 T.4",      8000.0f, kFaxT4,      60.0f, 3400.0f, 4, true  },
-        { "TAPE",     "CASSETTE",     16000.0f, kLpc10,      45.0f, 6500.0f, 4, false },
-        { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 16000.0f, 4, false },
+        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3850.0f, 4, true  },
+        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 6700.0f, 4, true  },
+        { "FAX",      "V.17 T.4",     24000.0f, kFaxT4,      40.0f, 11500.0f, 4, true  },
+        { "TAPE",     "CASSETTE",     16000.0f, kG726,       70.0f, 6100.0f, 4, false },
+        { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 22000.0f, 4, false },
         { "STREAM",   "RA 14.4",      11025.0f, kRa144,      45.0f, 4800.0f, 4, false },
         { "CELL",     "GSM FR",        8000.0f, kGsm,        60.0f, 3700.0f, 4, false },
-        { "RADIO",    "HF AM",         8000.0f, kMuLaw,      70.0f, 3300.0f, 4, false },
+        { "RADIO",    "HF AM",         8000.0f, kMuLaw,     200.0f, 3000.0f, 4, false },
         { "DIRECT",   "CODEC",        16000.0f, kG726,       30.0f, 7000.0f, 4, false },
-        { "QAM",      "GRID",         44100.0f, kCdPcm,      20.0f, 14000.0f, 4, true  },
+        { "QAM",      "GRID",          8000.0f, kCdPcm,      45.0f, 3900.0f, 4, true  },
     };
     return t[std::max (0, std::min (kNumEngines - 1, i))];
 }
@@ -380,11 +380,12 @@ private:
         codecId = p.codec == kAuto ? ei.codec : p.codec;
         if (p.codec == kAuto && engine == kQam) codecId = kCdPcm;
         float rate = ei.rate;
-        if (engine == kDirect) rate = clampf (p.speed < 1000.0f ? 4000.0f : std::min (22050.0f, std::max (4000.0f, p.speed * 0.5f)), 4000.0f, 22050.0f);
+        if (engine == kDirect) rate = clampf (4000.0f * std::pow (22050.0f / 4000.0f, clampf (std::log (std::max (300.0f, p.speed) / 300.0f) / std::log (50000.0f / 300.0f), 0.0f, 1.0f)), 4000.0f, 22050.0f);
         if (engine == kStream) { static const float sr[5] = { 8000.0f, 11025.0f, 16000.0f, 22050.0f, 11025.0f }; rate = sr[std::max (0, std::min (4, p.model))]; }
         const float forced = (p.codec != kAuto || engine == kDirect) ? codecForcedRate (codecId) : codecForcedRate (codecId);
-        if (engine == kDirect && p.speed >= 50000.0f) rate = fs;   // DIRECT at maximum speed = full host sample rate (transparent path)
-        if (forced > 0.0f && engine != kQam && !(engine == kDirect && p.speed >= 50000.0f) && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
+        if (engine == kDirect && p.speed >= 53000.0f) rate = fs;   // DIRECT at maximum speed = full host sample rate (transparent path)
+        if (engine == kDisc && codecId == kCdPcm) rate = fs;         // CD path: full band, no resampling
+        if (forced > 0.0f && engine != kQam && !(engine == kDirect && p.speed >= 53000.0f) && !(engine == kDisc && codecId == kCdPcm) && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
         fc = std::min (rate, fs);
         dubs = std::max (1, std::min (4, p.dubs));
         const int bits = p.codec == kAuto ? ei.adpcmBits : p.adpcmBits;
@@ -413,7 +414,7 @@ private:
             if (engine == kDirect && !p.qamAny) modemOn = false;
             int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
             const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-            latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
+            latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 24.3f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
             tele.engineShown.store (engine); tele.codecShown.store (codecId);
             tele.latencyMs.store (latCodec * 1000.0f);
         }
@@ -428,7 +429,7 @@ private:
     {
         const int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
         const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-        latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
+        latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 24.3f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
         tele.latencyMs.store (latHost / fs * 1000.0f);
     }
 
@@ -540,8 +541,8 @@ private:
         const EngineInfo& ei = engineInfo (engine);
         {
             const int mdl = std::max (0, std::min (4, p.model));
-            static const float tapeHi[5] = { 6500, 6000, 3200, 5000, 9000 }, tapeEv[5] = { 1.0f, 1.5f, 1.2f, 1.2f, 0.8f };
-            static const float discHi[5] = { 16000, 16000, 12000, 14000, 9000 }, discEv[5] = { 1.0f, 0.3f, 0.6f, 2.0f, 1.0f };
+            static const float tapeHi[5] = { 6100, 6000, 3200, 5000, 9000 }, tapeEv[5] = { 1.0f, 1.5f, 1.2f, 1.2f, 0.8f };
+            static const float discHi[5] = { 22000, 22000, 12000, 14000, 9000 }, discEv[5] = { 1.0f, 0.3f, 0.6f, 2.0f, 1.0f };
             static const float strHi[5] = { 3550, 4800, 6000, 8500, 4800 }, strEv[5] = { 1.2f, 1.0f, 0.7f, 0.4f, 2.0f };
             modelHi = ei.hi; evtScale = 1.0f;
             if (engine == kTape)   { modelHi = tapeHi[mdl]; evtScale = tapeEv[mdl]; }

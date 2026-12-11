@@ -13,7 +13,14 @@ void NatcomProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate);
     monoScratch.setSize (1, samplesPerBlock);
-    setLatencySamples (0);
+    setLatencySamples (engine.latencySamples());
+    reportedLatency = engine.latencySamples();
+}
+
+void NatcomProcessor::handleAsyncUpdate()
+{
+    setLatencySamples (reportedLatency.load());
+    updateHostDisplay (ChangeDetails().withLatencyChanged (true));
 }
 
 bool NatcomProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -51,6 +58,8 @@ void NatcomProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         engine.process (monoScratch.getWritePointer (0), monoScratch.getWritePointer (1), n, params, host);
         buffer.copyFrom (0, 0, monoScratch, 0, 0, n);
     }
+    const int lat = engine.latencySamples();
+    if (std::abs (lat - reportedLatency.load()) > 16) { reportedLatency = lat; triggerAsyncUpdate(); }
 }
 
 void NatcomProcessor::setCurrentProgram (int index)
