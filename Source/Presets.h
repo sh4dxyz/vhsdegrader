@@ -36,7 +36,39 @@ inline const std::vector<Preset>& all()
         { "WARM CELL",              { {"engine", kCell}, {"connection", 0.78f}, {"source", 0} } },
         { "SHORTWAVE GHOST",        { {"engine", kRadio}, {"weather", 0.35f}, {"drift", 4}, {"hiss", 0.15f} } },
     };
-    return p;
+    // ---- TEST programs (temporary, used to compare engines/codecs against the original's demos). Every one is a clean line: only the engine / codec differs.
+    static const std::vector<Setting> clean = { {"connection", 1.0f}, {"noise", 0.0f}, {"biterr", 0.0f}, {"snap", 0.0f}, {"autoretrain", 0}, {"correction", 0}, {"line", 1.0f}, {"qamany", 0} };
+    static const std::vector<Setting> direct = { {"engine", kDirect}, {"speed", 16}, {"line", 0.0f} };
+    auto make = [&] (const char* name, std::vector<Setting> base, std::vector<Setting> extra)
+    {
+        std::vector<Setting> v = clean;
+        for (auto& b : base) v.push_back (b);
+        for (auto& e : extra) v.push_back (e);
+        return Preset { name, v };
+    };
+    static std::vector<Preset> all2;
+    if (all2.empty())
+    {
+        all2 = p;
+        all2.push_back (make ("TEST 01 V.32BIS",  {}, { {"engine", kV32bis}, {"speed", 7},  {"codec", 0} }));
+        all2.push_back (make ("TEST 02 V.34",     {}, { {"engine", kV34},    {"speed", 13}, {"codec", 0} }));
+        all2.push_back (make ("TEST 03 V.90",     {}, { {"engine", kV90},    {"speed", 16}, {"codec", 0} }));
+        all2.push_back (make ("TEST 04 BELL103",  {}, { {"engine", kBell103},{"speed", 1},  {"codec", 0} }));
+        all2.push_back (make ("TEST 05 V.22BIS",  {}, { {"engine", kV22bis}, {"speed", 2},  {"codec", 0} }));
+        all2.push_back (make ("TEST 06 CVSD",     direct, { {"codec", 3} }));
+        all2.push_back (make ("TEST 07 G.726 2BIT", direct, { {"codec", 2}, {"adpcm", 0} }));
+        all2.push_back (make ("TEST 08 G.726 4BIT", direct, { {"codec", 2}, {"adpcm", 2} }));
+        all2.push_back (make ("TEST 09 GSM",      direct, { {"codec", 12} }));
+        all2.push_back (make ("TEST 10 LPC-10",   direct, { {"codec", 1} }));
+        all2.push_back (make ("TEST 11 OKI",      direct, { {"codec", 6} }));
+        all2.push_back (make ("TEST 12 MU-LAW",   direct, { {"codec", 7} }));
+        all2.push_back (make ("TEST 13 TAPE",     {}, { {"engine", kTape},   {"codec", 0} }));
+        all2.push_back (make ("TEST 14 DISC",     {}, { {"engine", kDisc},   {"codec", 0} }));
+        all2.push_back (make ("TEST 15 STREAM",   {}, { {"engine", kStream}, {"codec", 0} }));
+        all2.push_back (make ("TEST 16 CELL",     {}, { {"engine", kCell},   {"codec", 0} }));
+        all2.push_back (make ("TEST 17 RADIO",    {}, { {"engine", kRadio},  {"codec", 0} }));
+    }
+    return all2;
 }
 
 inline void apply (juce::AudioProcessorValueTreeState& apvts, int index)
