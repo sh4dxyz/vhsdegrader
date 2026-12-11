@@ -110,11 +110,14 @@ inline void displayLatticeRaw (int engine, float bps, int orderIdx, bool qamStag
         default: byOrder (orderIdx); return;
     }
 }
-// every square QAM is shown as a cross (corners cut), like the V.32BIS / V.34 constellations: 4x4 -> 12, 8x8 -> 48, 16x16 -> 220 points
+// One look for every program: the big V.34 cross (16 x 16 minus 3x3 corners) whatever the engine. Only the circular / 2-tone modems (BELL103,
+// V.22BIS at 1200) keep their own shape. With the QAM stage on, the grid follows the ORDER knob (square grids shown as crosses, corners cut).
 inline void displayLattice (int engine, float bps, int orderIdx, bool qamStage, int& L, int& corner, int& kind)
 {
     displayLatticeRaw (engine, bps, orderIdx, qamStage, L, corner, kind);
-    if (kind == 0 && corner == 0 && L >= 4) corner = std::max (1, (L * 3 + 8) / 16);
+    if (qamStage) { if (kind == 0 && corner == 0 && L >= 4) corner = std::max (1, (L * 3 + 8) / 16); return; }
+    if (engine == kBell103 || (engine == kV22bis && bps < 2000.0f)) return;
+    L = 16; corner = 3; kind = 0;
 }
 inline int orderLevels (int idx) { static const int L[6] = { 2, 8, 4, 6, 8, 16 }; return L[std::max (0, std::min (5, idx))]; }
 inline int orderBits (int idx) { static const int B[6] = { 2, 3, 4, 5, 6, 8 }; return B[std::max (0, std::min (5, idx))]; }
