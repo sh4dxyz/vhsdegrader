@@ -24,7 +24,7 @@ inline Tip tipFor (const juce::String& id, int index)
     if (id == ids::mix)         return T ("MIX", "BLENDS THE CLEAN INPUT (DRY) WITH THE DAMAGED SIGNAL (WET). THE DRY SIGNAL IS DELAY-ALIGNED TO THE WET ONE.");
     if (id == ids::bypass)      return T ("BYPASS", "SIGNAL PASSES UNHARMED");
     if (id == ids::drop)        return T ("DROP", "HOLD TO CUT THE CONNECTION. THE SIGNAL DROPS OUT WITH THE CONCEAL MODE, THEN COMES BACK WHEN YOU RELEASE IT.");
-    if (id == ids::hold)        return T ("HOLD LINE", "FREEZES THE LAST MOMENT OF THE LINE AND LOOPS IT UNTIL YOU TURN IT OFF. FREEZE SETS THE LENGTH OF THE LOOP.");
+    if (id == ids::hold)        return T ("HOLD LINE", "FREEZES THE LAST MOMENT OF THE LINE AND LOOPS IT. FREEZE SETS THE LENGTH OF THE LOOP.");
 
     if (id == ids::source)
     {

@@ -789,9 +789,17 @@ void NatcomContent::paintModem (Graphics& g)
         const auto tp = tips::tipFor (hoverW->prm->paramID, 0);
         g.setColour (Colours::black.withAlpha (0.85f)); g.fillRect (bar);
         g.setColour (col (pl.line)); g.drawRect (bar, 1.0f);
-        String hint = tp.body.upToFirstOccurrenceOf (". ", false, false).upToFirstOccurrenceOf (".", false, false);
+        // short one-liners for the status bar (the full text stays in the tooltip)
+        const auto& id = hoverW->prm->paramID;
+        String hint = id == ids::hold ? String ("LOOPS THE LAST MOMENT OF THE LINE")
+                    : id == ids::drop ? String ("CUTS THE CONNECTION")
+                    : tp.body.upToFirstOccurrenceOf (". ", false, false).upToFirstOccurrenceOf (".", false, false);
         drawText (g, tp.title, 64, 454.5f, 11.0f, dim, Justification::centredLeft, 90.0f);
-        drawText (g, hint, 64.0f + 7.0f * (float) tp.title.length() + 10.0f, 454.5f, 11.0f, col (pl.accent2), Justification::centredLeft, 320.0f);
+        const float hx = 64.0f + 7.0f * (float) tp.title.length() + 10.0f, avail = bar.getRight() - 4.0f - hx;
+        float fs = 11.0f; while (fs > 8.5f && font (fs).getStringWidthFloat (hint) > avail) fs -= 0.5f;   // never spill out of the bar
+        g.saveState(); g.reduceClipRegion (bar.toNearestInt());
+        drawText (g, hint, hx, 454.5f, fs, col (pl.accent2), Justification::centredLeft, avail);
+        g.restoreState();
         return;
     }
     g.setColour (accent); g.fillRect (bar);
