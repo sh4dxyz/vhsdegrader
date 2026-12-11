@@ -100,7 +100,7 @@ struct Telemetry
     static constexpr int kConst = 384, kWave = 1024, kSeg = 96;
     std::atomic<float> retrainProgress { 0.0f }, snr { 40.0f }, ber { 0.0f }, evm { 0.0f }, baud { 2400.0f }, inDb { -90.0f }, outDb { -90.0f }, latencyMs { 0.0f }, storm { 0.0f };
     std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, stallFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
-    std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 };
+    std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 }, slips { 0 };
     static constexpr int kSpec = 48;
     float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {}, spec[kSpec] {};
     uint8_t seg[kSeg] {};
@@ -782,8 +782,9 @@ private:
         {
             ch.rxPhase -= 1.0f;
             ch.prevY = ch.curY;
-            if (ch.fifoCount > fifoLimit) { ch.fifoR = (ch.fifoR + 1) & 8191; --ch.fifoCount; }
+            if (ch.fifoCount > fifoLimit) { ch.fifoR = (ch.fifoR + 1) & 8191; --ch.fifoCount; if (ci == 0) tele.slips.fetch_add (1, std::memory_order_relaxed); }   // overflow: a sample is skipped
             if (ch.fifoCount > 0) { ch.lastPop = ch.fifo[(size_t) ch.fifoR]; ch.fifoR = (ch.fifoR + 1) & 8191; --ch.fifoCount; }
+            else if (ci == 0) tele.slips.fetch_add (1, std::memory_order_relaxed);                                                                                 // underrun: a sample is repeated
             ch.curY = ch.lastPop;
         }
         float y = ch.prevY + (ch.curY - ch.prevY) * ch.rxPhase;

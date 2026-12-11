@@ -725,9 +725,11 @@ void NatcomContent::paintModem (Graphics& g)
     const auto& tele = proc.engine.tele;
     const int state = tele.state.load();
     const float snr = tele.snr.load();
-    String q = state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "RETRAINING" : (snr < 20.0f ? "BAD LINE" : (snr < 28.0f ? "FAIR LINE" : "GOOD LINE"));
+    const float connV = realOf (P (ids::connection));
+    String q = state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "RETRAINING"
+             : (connV >= 0.97f ? "CLEAN" : (snr < 12.0f ? "LOSING CARRIER" : (snr < 22.0f ? "BAD LINE" : (snr < 32.0f ? "DEGRADED" : "GOOD"))));
     { const float tw = font (12.0f).getStringWidthFloat (q) + 12.0f; g.setColour (col (pl.panel)); g.fillRect (384.0f - tw, 303.0f, tw, 9.0f); }
-    drawText (g, q, 380, 312, 12.0f, (state != natcom::kOnline || snr < 20.0f) ? warn : accent, Justification::centredRight, 120.0f);
+    drawText (g, q, 380, 312, 12.0f, (state != natcom::kOnline || snr < 22.0f) ? warn : accent, Justification::centredRight, 140.0f);
 
     // LEDs
     const char* names[] = { "HS", "AA", "CD", "OH", "RD", "SD", "TR", "EC", "MR" };
@@ -743,7 +745,7 @@ void NatcomContent::paintModem (Graphics& g)
 
     // terminal (last 5 lines; "TRAINING|nn" draws a progress bar)
     {
-        const int maxLines = 5, from = jmax (0, (int) term.size() - maxLines);
+        const int maxLines = 4, from = jmax (0, (int) term.size() - maxLines);
         for (int i = from; i < (int) term.size(); ++i)
         {
             const float y = 364.0f + (float) (i - from) * 15.5f;
@@ -758,6 +760,11 @@ void NatcomContent::paintModem (Graphics& g)
             }
             else drawText (g, line, 59, y, 14.0f, c, Justification::centredLeft, 320.0f);
         }
+    }
+    {   // live line statistics, always the last terminal row: SNR, BER, clock slips and symbol rate
+        const float ber = tele.ber.load();
+        String bs = ber < 1.0e-9f ? String ("<1E-9") : "1E-" + String (jlimit (1, 9, (int) std::lround (-std::log10 (ber))));
+        drawText (g, "SNR " + String (tele.snr.load(), 1) + " BER " + bs + " SLIP " + String ((int) tele.slips.load()) + " " + String (roundToInt (tele.baud.load())) + "BD", 59, 364.0f + 4.0f * 15.5f + 3.0f, 11.0f, text.withAlpha (0.8f), Justification::centredLeft, 330.0f);
     }
     // status bar (replaced by the hint of a hovered hardware button, like the original)
     const Rectangle<float> bar (59, 446, 325, 17);
@@ -1035,22 +1042,30 @@ void NatcomContent::paintTerrainPanel (Graphics& g)
     g.saveState(); g.reduceClipRegion (Rectangle<int> (408, 154, 278, 80));   // ridges never leave the terrain window
     const float sig = jlimit (0.0f, 1.0f, (outShown + 48.0f) / 48.0f);
     drawText (g, "[SIGNAL..] [" + String (roundToInt (sig * 100.0f)) + "%]", 683, 147, 10.0f, text, Justification::centredRight, 140.0f);
-    // terrain
+    // terrain as a point cloud: weak peaks green, stronger ones yellow, the strongest red
     const int rows = (int) terrain.size();
+    auto hash01 = [] (uint32_t v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return (float) (v & 0xffffff) / 16777216.0f; };
     for (int r = 0; r < rows; ++r)
     {
         const auto& row = terrain[(size_t) r];
-        Path p; const float y0 = 226.0f - (float) (rows - 1 - r) * 2.6f; const float inset = (float) (rows - 1 - r) * 0.9f;
-        for (int b = 0; b < 48; ++b)
+        const float age = (float) r / (float) jmax (1, rows - 1);                 // 0 = oldest (far), 1 = newest (near)
+        const float y0 = 226.0f - (1.0f - age) * 32.0f, inset = (1.0f - age) * 22.0f;
+        for (int c = 0; c < 94; ++c)
         {
-            const float x = 414.0f + inset + (float) b * ((266.0f - inset * 2.0f) / 47.0f);
-            const float y = y0 - row[(size_t) b] * 36.0f;
-            if (b == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            const float fb = (float) c * 47.0f / 93.0f; const int b0 = (int) fb, b1 = jmin (47, b0 + 1);
+            const float amp = natcom::lerpf (row[(size_t) b0], row[(size_t) b1], fb - (float) b0);
+            const float x = 414.0f + inset + (float) c * ((266.0f - inset * 2.0f) / 93.0f);
+            for (int k = 0; k < 3; ++k)
+            {
+                const uint32_t h = (uint32_t) (r * 7919 + c * 104729 + k * 1299709 + (int) (frame / 6) * 0);
+                const float u = k == 0 ? 1.0f : 0.15f + 0.8f * hash01 (h);       // dots spread from the ridge down towards the floor
+                const float v = amp * u;
+                if (v < 0.03f) continue;
+                const float y = y0 - v * 36.0f + (hash01 (h + 5u) - 0.5f) * 2.0f;
+                g.setColour (Colour::fromHSV (0.333f * (1.0f - jlimit (0.0f, 1.0f, v * 1.15f)), 0.9f, 1.0f, (0.22f + 0.78f * age) * (0.45f + 0.55f * jlimit (0.0f, 1.0f, v * 1.6f))));
+                g.fillRect (x + (hash01 (h + 9u) - 0.5f) * 1.5f, y, 1.5f, 1.5f);
+            }
         }
-        Path fill (p); fill.lineTo (680.0f - inset, y0 + 2.0f); fill.lineTo (414.0f + inset, y0 + 2.0f); fill.closeSubPath();
-        g.setColour (col (pl.screen)); g.fillPath (fill);
-        g.setColour (Colour::fromHSV (0.95f - 0.12f * (float) (rows - 1 - r) / (float) jmax (1, rows), 0.55f, 0.95f, 0.25f + 0.75f * (float) r / (float) jmax (1, rows)));
-        g.strokePath (p, PathStrokeType (1.0f));
     }
     g.restoreState();
     // frequency axis: 100 Hz .. 6 kHz (log)
@@ -1080,7 +1095,8 @@ void NatcomContent::paintTerrainPanel (Graphics& g)
     const float jit = jlimit (0.0f, 1.0f, realOf (P (ids::jitter)) + storm * 0.5f);
     const float drift = jlimit (0.0f, 1.0f, std::abs (realOf (P (ids::drift))) / 50.0f + storm * 0.3f);
     struct M { const char* n; float v; Colour c; };
-    const M ms[5] = { { "SIGNAL", sig, text }, { "LOSS", loss, accent }, { "NOISE", noiseV, warn }, { "JITTER", jit, a2 }, { "DRIFT", drift, dim } };
+    const Colour hot (0xffe5384f);   // every bar uses the same colour; NOISE turns red once it gets high
+    const M ms[5] = { { "SIGNAL", sig, accent }, { "LOSS", loss, accent }, { "NOISE", noiseV, noiseV > 0.5f ? hot : accent }, { "JITTER", jit, accent }, { "DRIFT", drift, accent } };
     for (int r = 0; r < 5; ++r)
     {
         const float y = 268.0f + (float) r * 13.0f;
@@ -1314,7 +1330,7 @@ void NatcomContent::timerCallback()
         pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0;
         lastState = state; lastEngine = engine; lastSpeed = sp; lastCodecLine = codecName; lastBypass = byp; lastHold = hold; lastDrop = drop;
     }
-    if (byp != lastBypass) { logLine (byp ? "BYPASS ON" : "BYPASS OFF"); lastBypass = byp; }
+    if (byp != lastBypass) { logLine (byp ? "ATH BYPASS ON" : "ATA BYPASS OFF"); lastBypass = byp; }
     if (hold != lastHold) { logLine (hold ? "HOLD LINE ON" : "HOLD LINE OFF"); lastHold = hold; }
     if (drop != lastDrop) { logLine (drop ? "DROP ON" : "DROP OFF"); lastDrop = drop; }
     if (state != lastState)
