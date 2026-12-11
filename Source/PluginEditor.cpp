@@ -11,6 +11,7 @@ static const Palette kPalettes[] = {
     { "SUNSET FAX", 0xff0d0605u, 0xff140a08u, 0xff7a4a35u, 0xfffff0e4u, 0xffb08a78u, 0xffffa24au, 0xffff5f8du, 0xff7df2ffu },
     { "ANSI BBS",   0xff05050cu, 0xff0a0a14u, 0xff55557au, 0xfff2f2ffu, 0xff8a8ab4u, 0xffff55ffu, 0xff55ffffu, 0xffffff55u },
     { "ICE LINE",   0xff04080cu, 0xff08111au, 0xff3f6580u, 0xffeaf6ffu, 0xff86a6bcu, 0xff7fd1ffu, 0xffc9a0ffu, 0xffffb86cu },
+    { "PIP-BOY",    0xff020a04u, 0xff04100au, 0xff1f6b35u, 0xffb6ffc4u, 0xff4fa866u, 0xff2bff88u, 0xff9dffb0u, 0xffe4ff5au },   // terminal green
 };
 static constexpr int kNumPalettes = (int) (sizeof (kPalettes) / sizeof (Palette));
 
@@ -205,9 +206,9 @@ void NatcomContent::build()
     addKnob (ids::snap, "SNAP", "0", "100%", 415, 597, 22);
     addKnob (ids::baud, "BAUD", "LO", "HI", 491, 597, 22);
     addKnob (ids::rotate, "ROTATE", "-", "+", 567, 597, 22);
-    addKnob (ids::order, "ORDER", "", "", 644, 599, 16, true);
+    addKnob (ids::order, "ORDER", "", "", 644, 596, 16, true);
     { Widget w; w.kind = Kind::Fader; w.prm = P (ids::connection); w.r = { 706, 588, 150, 20 }; w.track = { 712, 597, 138, 0 }; widgets.push_back (w); }
-    addKnob (ids::mix, "", "DRY", "WET", 932, 599, 26);
+    addKnob (ids::mix, "", "DRY", "WET", 932, 596, 25);
     { Widget w; w.kind = Kind::Toggle; w.prm = P (ids::qamany); w.label = ""; w.r = { 466, 543, 14, 14 }; w.index = 1; widgets.push_back (w); }
 }
 
@@ -363,7 +364,7 @@ void NatcomContent::paintHeader (Graphics& g)
     // logo bars
     for (int i = 0; i < 6; ++i)
     {   // vent slots cut into the case (like the original): dark deep interior, shadowed upper wall, light catching the lower lip
-        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 15.0f, 6.0f, 29.0f);
+        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 14.0f, 6.0f, 26.0f);   // clear of the line below
         g.setColour (Colours::white.withAlpha (0.65f)); g.fillRoundedRectangle (sl.translated (0.0f, 1.2f).expanded (0.6f), 3.2f);   // lower lip light
         g.setColour (Colour (0xff6c6180).withAlpha (0.55f)); g.fillRoundedRectangle (sl.expanded (0.6f), 3.2f);                       // cut edge
         ColourGradient in (Colour (0xff050407), sl.getX(), sl.getY(), Colour (0xff3a3344), sl.getX(), sl.getBottom(), false);
@@ -671,44 +672,39 @@ void NatcomContent::paintScope (Graphics& g)
 
     if (scopeMode == 0)
     {
-        // Smith-style grid
+        // Smith chart in thin grey, like the original
+        const Colour grid = text.withAlpha (0.30f);
         g.saveState(); Path clip; clip.addEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2); g.reduceClipRegion (clip);
-        g.setColour (line.withAlpha (0.75f));
-        for (float rr : { 0.2f, 0.5f, 1.0f, 2.0f, 5.0f }) { const float cr = 1.0f / (1.0f + rr); g.drawEllipse (c.x + rad * rr * cr - rad * cr, c.y - rad * cr, rad * cr * 2.0f, rad * cr * 2.0f, 0.7f); }
+        g.setColour (grid);
+        for (float rr : { 0.2f, 0.5f, 1.0f, 2.0f, 5.0f }) { const float cr = 1.0f / (1.0f + rr); g.drawEllipse (c.x + rad * rr * cr - rad * cr, c.y - rad * cr, rad * cr * 2.0f, rad * cr * 2.0f, 0.6f); }
         for (float xx : { 0.2f, 0.5f, 1.0f, 2.0f, 5.0f }) for (int sgn = -1; sgn <= 1; sgn += 2)
-        { const float cr = 1.0f / xx; g.drawEllipse (c.x + rad - rad * cr, c.y + (float) sgn * rad * cr - rad * cr, rad * cr * 2, rad * cr * 2, 0.7f); }
+        { const float cr = 1.0f / xx; g.drawEllipse (c.x + rad - rad * cr, c.y + (float) sgn * rad * cr - rad * cr, rad * cr * 2, rad * cr * 2, 0.6f); }
         g.restoreState();
-        g.setColour (line); g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 1.0f);
-        g.setColour (dim.withAlpha (0.8f)); g.drawLine (c.x - rad - 4, c.y, c.x + rad + 4, c.y, 0.8f); g.drawLine (c.x, c.y - rad - 4, c.x, c.y + rad + 4, 0.8f);
-        for (int i = -7; i <= 7; ++i) { const float t = (float) i * rad / 7.0f; g.drawLine (c.x + t, c.y - 2, c.x + t, c.y + 2, 0.7f); g.drawLine (c.x - 2, c.y + t, c.x + 2, c.y + t, 0.7f); }
-        // ideal lattice of the selected constellation (faint)
+        g.setColour (text.withAlpha (0.45f)); g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 0.9f);
+        // axes with dense ticks
+        g.setColour (text.withAlpha (0.55f)); g.drawLine (c.x - rad - 4, c.y, c.x + rad + 4, c.y, 0.7f); g.drawLine (c.x, c.y - rad - 4, c.x, c.y + rad + 4, 0.7f);
+        for (int i = -20; i <= 20; ++i)
         {
-            g.setColour (dim.withAlpha (0.35f));
-            if (orderIdx == 1) { for (int k = 0; k < 8; ++k) { const float a = (float) k * 0.785398f; g.fillEllipse (c.x + std::cos (a) * rad * 0.7f - 1.0f, c.y - std::sin (a) * rad * 0.7f - 1.0f, 2.0f, 2.0f); } }
-            else
-            {
-                const int L = natcom::orderLevels (orderIdx);
-                for (int a = 0; a < L; ++a) for (int b = 0; b < L; ++b)
-                {
-                    if (L == 6 && (a == 0 || a == 5) && (b == 0 || b == 5)) continue;
-                    const float u = (float) a * 2.0f / (float) (L - 1) - 1.0f, v = (float) b * 2.0f / (float) (L - 1) - 1.0f;
-                    g.fillEllipse (c.x + u * rad * 0.78f - 1.0f, c.y - v * rad * 0.78f - 1.0f, 2.0f, 2.0f);
-                }
-            }
+            const float t = (float) i * rad / 20.0f, len = (i % 5 == 0) ? 2.6f : 1.4f;
+            g.drawLine (c.x + t, c.y - len, c.x + t, c.y + len, 0.6f); g.drawLine (c.x - len, c.y + t, c.x + len, c.y + t, 0.6f);
         }
-        // constellation points
+        // received symbols: small glowing squares (they sit on the lattice on a clean line)
         const int w = tele.constW.load();
         const int n = natcom::Telemetry::kConst;
-        for (int k = 0; k < n; ++k)
+        for (int k = n - 1; k >= 0; --k)
         {
             const int idx = (w - 1 - k + n * 2) % n;
-            const float a = 0.95f * (1.0f - (float) k / (float) n);
-            const float px = c.x + tele.constI[idx] * rad * 0.78f, py = c.y - tele.constQ[idx] * rad * 0.78f;
-            g.setColour ((k < 24 ? accent.brighter (0.3f) : accent).withAlpha (a * a + 0.04f));
-            g.fillEllipse (px - 1.5f, py - 1.5f, 3.0f, 3.0f);
+            const float fresh = 1.0f - (float) k / (float) n;
+            const float px = c.x + tele.constI[idx] * rad * 0.6f, py = c.y - tele.constQ[idx] * rad * 0.6f;
+            g.setColour (accent.withAlpha (0.10f + 0.18f * fresh)); g.fillRect (px - 2.0f, py - 2.0f, 4.0f, 4.0f);
+            g.setColour ((k < 16 ? accent.brighter (0.5f) : accent).withAlpha (0.35f + 0.65f * fresh)); g.fillRect (px - 1.0f, py - 1.0f, 2.0f, 2.0f);
         }
-        g.setColour (text); Path tri; tri.addTriangle (c.x + 15, c.y - 79, c.x + 23, c.y - 79, c.x + 19, c.y - 73); g.fillPath (tri);
-        drawText (g, "1", c.x + 26, c.y - 77, 9.0f, text);
+        {   // MKR1 follows the latest symbol
+            const int li = (w - 1 + n) % n;
+            const float px = c.x + tele.constI[li] * rad * 0.6f, py = c.y - tele.constQ[li] * rad * 0.6f;
+            g.setColour (text); Path tri; tri.addTriangle (px - 3.5f, py - 9.0f, px + 3.5f, py - 9.0f, px, py - 3.5f); g.fillPath (tri);
+            drawText (g, "1", px + 6.0f, py - 7.0f, 8.5f, text);
+        }
     }
     else if (scopeMode == 1)
     {
@@ -742,13 +738,23 @@ void NatcomContent::paintScope (Graphics& g)
     else
     {
         const int n = natcom::Telemetry::kSeg; const int w = tele.segW.load();
+        float mean = 0.0f; int cnt = 0;   // average packet level over the shown window: colours are relative to it, so the view moves with the music
+        for (int i = 0; i < n; ++i) if (tele.seg[i] == 0 && tele.segLvl[i] > 0) { mean += (float) tele.segLvl[i]; ++cnt; }   // empty history ignored
+        mean = cnt > 0 ? mean / (float) cnt : 128.0f;
         for (int i = 0; i < n; ++i)
         {
             const int idx = (w + i) % n; const int s = tele.seg[idx];
             const int row = i / 16, colIdx = i % 16;
             const Rectangle<float> r (box.getX() + 6.0f + (float) colIdx * 9.4f, box.getY() + 10.0f + (float) row * 26.0f, 8.0f, 22.0f);
-            const float lvl = (float) tele.segLvl[idx] / 255.0f;   // brightness follows the packet's level
-            g.setColour (s == 0 ? accent.withAlpha (0.25f + 0.75f * lvl * lvl) : (s == 1 ? col (pl.warn) : (s == 2 ? Colour (0xffe0364d) : col (pl.line).withAlpha (0.35f)))); g.fillRect (r);
+            if (s == 0 && tele.segLvl[idx] > 0)
+            {   // quieter than usual -> secondary colour, usual -> accent, louder (hits, transients) -> towards white with a glow
+                const float relDb = ((float) tele.segLvl[idx] - mean) * (60.0f / 255.0f);
+                const float t = jlimit (0.0f, 1.0f, (relDb + 8.0f) / 10.0f), hot = jlimit (0.0f, 1.0f, (relDb - 2.0f) / 6.0f);
+                const Colour cc = col (pl.accent2).withAlpha (0.45f).interpolatedWith (accent, t).interpolatedWith (Colours::white, hot * 0.8f);
+                if (hot > 0.05f) { g.setColour (accent.withAlpha (0.35f * hot)); g.fillRect (r.expanded (1.5f)); }
+                g.setColour (cc); g.fillRect (r);
+            }
+            else { g.setColour (s == 1 ? col (pl.warn) : (s == 2 ? Colour (0xffe0364d) : col (pl.line).withAlpha (0.35f))); g.fillRect (r); }   // ERR / LOST / IDLE (or not yet filled)
         }
         drawText (g, "OK", box.getX() + 8, box.getBottom() - 10, 9.0f, accent); drawText (g, "ERR", box.getX() + 36, box.getBottom() - 10, 9.0f, col (pl.warn)); drawText (g, "LOST", box.getX() + 70, box.getBottom() - 10, 9.0f, Colour (0xffe0364d)); drawText (g, "IDLE", box.getX() + 106, box.getBottom() - 10, 9.0f, col (pl.dim));
     }
@@ -1011,7 +1017,7 @@ void NatcomContent::paintKnob (Graphics& g, const Widget& w)
     g.setColour (Colours::white.withAlpha (0.55f)); g.drawLine (p0.x + 0.5f, p0.y + 0.6f, p1.x + 0.5f, p1.y + 0.6f, 2.0f);
     g.setColour (Colour (0xff17121f)); g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.0f);
     // labels
-    drawText (g, w.label, c.x, w.stepped ? c.y + rad + 22.0f : c.y - rad - 9.0f, 11.0f, ink, Justification::centred, 90.0f);
+    drawText (g, w.label, c.x, w.stepped ? 630.0f : c.y - rad - 9.0f, 11.0f, ink, Justification::centred, 90.0f);   // ORDER sits on the same baseline as the other legends
     if (w.stepped)
     {
         static const char* lab[] = { "4", "8PSK", "16", "32X", "64", "256" };
@@ -1027,8 +1033,8 @@ void NatcomContent::paintKnob (Graphics& g, const Widget& w)
     }
     else
     {
-        drawText (g, w.minLabel, c.x - rad - 2.0f, c.y + rad + 11.0f, 10.5f, ink, Justification::centredLeft, 40.0f);
-        drawText (g, w.maxLabel, c.x + rad + 2.0f, c.y + rad + 11.0f, 10.5f, ink, Justification::centredRight, 40.0f);
+        drawText (g, w.minLabel, c.x - rad - 2.0f, 630.0f, 10.5f, ink, Justification::centredLeft, 40.0f);   // one baseline for every knob legend
+        drawText (g, w.maxLabel, c.x + rad + 2.0f, 630.0f, 10.5f, ink, Justification::centredRight, 40.0f);
     }
 }
 
@@ -1044,29 +1050,31 @@ void NatcomContent::paintHardware (Graphics& g)
         {
             const bool on = w.prm->getValue() > 0.5f;
             const auto r = w.r;
-            // like the original: a flat, light square key set in a black frame, with a soft diffuse shadow falling below it
-            const Rectangle<float> frameR = r.expanded (3.0f);
-            { Path fp; fp.addRoundedRectangle (frameR, 5.0f); softShadow (g, fp, 14.0f, { 0, 9 }, 0.55f); }
-            g.setColour (Colour (0xff141117)); g.fillRoundedRectangle (frameR, 5.0f);
-            g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (frameR.translated (0.0f, 0.8f), 5.0f, 0.8f);   // plate light on the frame's lower edge
-            const Rectangle<float> top = on ? r.reduced (1.5f).translated (0.0f, 1.0f) : r.reduced (1.0f);
-            ColourGradient face (on ? Colour (0xffdcd8e0) : Colour (0xfff2f0f4), top.getX(), top.getY(), on ? Colour (0xffbfbac6) : Colour (0xffcfcbd4), top.getX(), top.getBottom(), false);
-            g.setGradientFill (face); g.fillRoundedRectangle (top, 3.0f);
-            if (! on)
-            {   // released: slight lower lip (key thickness) and a crisp top highlight
-                g.setColour (Colour (0xffa29cab)); g.fillRoundedRectangle (top.withTrimmedTop (top.getHeight() - 3.0f), 2.5f);
-                g.setColour (Colours::white.withAlpha (0.85f)); g.drawLine (top.getX() + 3.0f, top.getY() + 0.8f, top.getRight() - 3.0f, top.getY() + 0.8f, 1.0f);
-            }
-            else
-            {   // pressed: sunk into the frame, shadow along the top edge
-                ColourGradient in (Colours::black.withAlpha (0.28f), top.getX(), top.getY(), Colours::transparentBlack, top.getX(), top.getY() + 5.0f, false);
-                g.setGradientFill (in); g.fillRoundedRectangle (top, 3.0f);
-            }
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (top, 3.0f, 0.8f);
-            // LED (small square, top right)
+            { Path fp; fp.addRoundedRectangle (r.translated (0.0f, 4.0f).expanded (1.5f), 7.0f); softShadow (g, fp, 12.0f, { 0, 8 }, 0.35f); }   // soft diffuse shadow falling below
+
+            // no pit around the key: just a thin dark housing edge and a contact shadow on the plate, so a released key clearly stands proud
+            if (!on) { g.setColour (Colours::black.withAlpha (0.30f)); g.fillRoundedRectangle (r.translated (0.0f, 8.5f).expanded (0.5f, 0.0f), 7.0f); }
+            g.setColour (Colours::black.withAlpha (on ? 0.55f : 0.35f)); g.fillRoundedRectangle (r.translated (0.0f, on ? 2.0f : 4.0f).expanded (1.5f), 7.0f);
+            // the key: side wall (thickness) + top face; pressed keys sink
+            // released = standing proud (thick visible wall, top raised); pressed = sunk flush into the well
+            const float depth = on ? 0.8f : 7.0f;
+            const Rectangle<float> top = r.translated (0.0f, on ? 3.5f : -3.5f).reduced (1.0f, 0.0f);
+            const Rectangle<float> wall = top.translated (0.0f, depth);
+            
+            ColourGradient wallG (Colour (0xff8f879d), wall.getX(), wall.getY(), Colour (0xff5d556f), wall.getX(), wall.getBottom(), false);
+            g.setGradientFill (wallG); g.fillRoundedRectangle (wall, 6.0f);
+            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (wall, 6.0f, 1.0f);
+            ColourGradient topG (on ? Colour (0xffdad5e0) : Colour (0xfff4f1f6), top.getX(), top.getY(), on ? Colour (0xffb7b0c4) : Colour (0xffc9c2d3), top.getX(), top.getBottom(), false);
+            g.setGradientFill (topG); g.fillRoundedRectangle (top, 6.0f);
+            // keycap dish: soft concave centre and rim light
+            ColourGradient dish (Colours::white.withAlpha (0.20f), top.getCentreX() - 6.0f, top.getY() + 6.0f, Colours::black.withAlpha (0.10f), top.getCentreX() + 8.0f, top.getBottom(), true);
+            g.setGradientFill (dish); g.fillRoundedRectangle (top.reduced (4.0f), 4.0f);
+            bevelStroke (g, top.reduced (0.8f), 5.5f, 1.6f, 0.9f, 0.35f);
+            g.setColour (Colour (0xff2a2434)); g.drawRoundedRectangle (top, 6.0f, 1.0f);
+            // LED
             const auto led = Rectangle<float> (top.getRight() - 11.0f, top.getY() + 5.0f, 6.0f, 6.0f);
-            if (on) { g.setColour (col (pl.accent).withAlpha (0.35f)); g.fillRect (led.expanded (2.5f)); }
-            g.setColour (on ? col (pl.accent).brighter (0.2f) : Colour (0xff2b2630)); g.fillRect (led);
+            g.setColour (on ? col (pl.accent) : Colour (0xff3b3249)); g.fillRect (led);
+            if (on) { g.setColour (col (pl.accent).withAlpha (0.4f)); g.fillRect (led.expanded (2.5f)); }
             g.setColour (Colours::black.withAlpha (0.55f)); g.drawRect (led, 0.8f);
             // legend
             if (w.label.contains ("\n"))

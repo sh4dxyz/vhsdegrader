@@ -89,7 +89,7 @@ void NatcomProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto vt = juce::ValueTree::fromXml (*xml);
-            paletteIndex = (int) vt.getProperty ("palette", 0);
+            paletteIndex = (int) vt.getProperty ("palette", 3);
             currentProgram = (int) vt.getProperty ("program", 1);
             uiScale = (float) vt.getProperty ("uiScale", 1.0);
             apvts.replaceState (vt);

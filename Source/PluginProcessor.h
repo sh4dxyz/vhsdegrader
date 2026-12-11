@@ -33,7 +33,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     natcom::Engine engine;
-    std::atomic<int> paletteIndex { 0 };
+    std::atomic<int> paletteIndex { 3 };   // ICE LINE (blue) by default
     std::atomic<float> uiScale { 1.0f };
 
 private:

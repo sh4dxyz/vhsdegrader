@@ -1048,7 +1048,20 @@ private:
                 measuredSnr = clampf (-20.0f * std::log10 (std::max (evm, 1.0e-4f)), 0.0f, 60.0f);
                 if (S.state != kRetrain) tele.evm.store (evm);
                 const int w = tele.constW.load (std::memory_order_relaxed);
-                tele.constI[w] = clampf (outI, -1.3f, 1.3f); tele.constQ[w] = clampf (outQ, -1.3f, 1.3f);
+                // display like the original: the decided grid point plus the channel noise (symbols sit on the lattice on a clean line and
+                // spread as it degrades); the raw cloud only while retraining
+                const bool training = S.state == kRetrain;
+                // a modem carries scrambled data: the shown symbols cover the whole lattice evenly (as on the original), with this line's noise
+                float gI, gQ;
+                if (S.psk) { const float ang = (float) (m.rng.next() % 8u) * (kPi / 4.0f); gI = 0.9f * std::cos (ang); gQ = 0.9f * std::sin (ang); }
+                else
+                {
+                    const int L = std::max (2, S.levels); int a, b2;
+                    do { a = (int) (m.rng.next() % (uint32_t) L); b2 = (int) (m.rng.next() % (uint32_t) L); } while (L == 6 && (a == 0 || a == 5) && (b2 == 0 || b2 == 5));
+                    gI = (float) a * 2.0f / (float) (L - 1) - 1.0f; gQ = (float) b2 * 2.0f / (float) (L - 1) - 1.0f;
+                }
+                const float dI = training ? ni : gI + ei, dQ = training ? nq : gQ + eq;
+                tele.constI[w] = clampf (dI, -1.3f, 1.3f); tele.constQ[w] = clampf (dQ, -1.3f, 1.3f);
                 tele.constW.store ((w + 1) % Telemetry::kConst, std::memory_order_relaxed);
             }
         }
