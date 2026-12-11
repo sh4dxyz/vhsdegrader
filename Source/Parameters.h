@@ -119,7 +119,7 @@ inline Layout createLayout()
     l.add (std::make_unique<juce::AudioParameterInt> (pid (ids::dubs), "Dubs", 1, 4, 1));
     addF (ids::tone, "Tone", -1, 1, 0); addF (ids::width, "Width", 0, 2, 1, [] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; });
 
-    addC (ids::codec, "Codec", choices::codec, 0); addC (ids::adpcm, "ADPCM Bits", choices::adpcm, 2); addB (ids::correction, "Correction", false);   // off by default: the original shows no correction stalls at its default settings
+    addC (ids::codec, "Codec", choices::codec, 0); addC (ids::adpcm, "ADPCM Bits", choices::adpcm, 2); addB (ids::correction, "Correction", true);   // on by default, like the original (its UI shows [X] CORRECTION)
     l.add (std::make_unique<juce::AudioParameterFloat> (pid (ids::locut), "Lo Cut", logRange (20.0f, 2000.0f), 20.0f));
     l.add (std::make_unique<juce::AudioParameterFloat> (pid (ids::hicut), "Hi Cut", logRange (2000.0f, 20000.0f), 20000.0f));
     addB (ids::phone, "Phone", false); addC (ids::corrupt, "Corrupt", choices::corrupt, 0);

@@ -730,7 +730,7 @@ void NatcomContent::paintModem (Graphics& g)
     const int state = tele.state.load();
     const float snr = tele.snr.load();
     const float connV = realOf (P (ids::connection));
-    String q = state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "RETRAINING"
+    String q = P (ids::bypass)->getValue() > 0.5f ? "BYPASS" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "RETRAINING"
              : (connV >= 0.97f ? "CLEAN" : (snr < 12.0f ? "LOSING CARRIER" : (snr < 22.0f ? "BAD LINE" : (snr < 32.0f ? "DEGRADED" : "GOOD"))));
     { const float tw = font (12.0f).getStringWidthFloat (q) + 12.0f; g.setColour (col (pl.panel)); g.fillRect (384.0f - tw, 303.0f, tw, 9.0f); }
     drawText (g, q, 380, 312, 12.0f, (state != natcom::kOnline || snr < 22.0f) ? warn : accent, Justification::centredRight, 140.0f);
@@ -785,11 +785,12 @@ void NatcomContent::paintModem (Graphics& g)
     g.setColour (accent); g.fillRect (bar);
     const int si = indexOf (P (ids::speed));
     const uint32_t secs = tele.onlineSeconds.load();
-    String st = state == natcom::kOnline ? "ONLINE" : (state == natcom::kRetrain ? "RETRAIN" : "NO CARRIER");
-    String tm = String::formatted ("%02d:%02d:%02d", (int) (secs / 3600), (int) ((secs / 60) % 60), (int) (secs % 60));
+    const bool bypassed = P (ids::bypass)->getValue() > 0.5f;
+    String st = bypassed ? "BYPASS" : (state == natcom::kOnline ? "ONLINE" : (state == natcom::kRetrain ? "RETRAIN" : "NO CARRIER"));
+    String tm = bypassed ? String() : String::formatted ("%02d:%02d:%02d", (int) (secs / 3600), (int) ((secs / 60) % 60), (int) (secs % 60));   // the original drops the clock while bypassed
     const int eng = indexOf (P (ids::engine));
     const String spd = eng <= natcom::kV90 ? String (roundToInt (natcom::nearestValidSpeed (eng, choices::speedValues[si]))) : choices::speed[si];
-    drawText (g, "ANSI|" + spd + " N81|FDX|" + st + " " + tm, 64, 454.5f, 11.0f, screen, Justification::centredLeft, 320.0f);
+    drawText (g, "ANSI|" + spd + " N81|FDX|" + st + (tm.isEmpty() ? String() : " " + tm), 64, 454.5f, 11.0f, screen, Justification::centredLeft, 320.0f);
     (void) dim;
 }
 

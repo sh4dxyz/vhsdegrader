@@ -106,7 +106,7 @@ struct Params
     bool sync = false; int syncDiv = 3; float chance = 0.5f; int action = kActDrop; bool autoRetrain = true, sound = true, retrain = false;
     float hiss = 0, impulse = 0, echo = 0, echoCxl = 1.0f, drift = 0, jitter = 0, clockPpm = 0, line = 1.0f, eqAdapt = 1.0f, monitor = 0, weather = 0, wxSpeed = 0.3f;
     float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
-    int codec = kAuto, adpcmBits = 4; bool correction = false; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
+    int codec = kAuto, adpcmBits = 4; bool correction = true; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
 };
 
 struct HostInfo { double bpm = 120.0; double ppq = 0.0; bool hasPpq = false; bool playing = false; };
@@ -521,7 +521,10 @@ private:
         //   CORRECTION on  -> a decent line is corrected: each error event becomes a short stall (repeat + resync); a bad line (> ~2% BER) overwhelms it
         //   CORRUPT = ALL  -> raw bit errors inside the codec bitstream
         //   CORRUPT = PITCH / GAIN / SPECTRUM / TIMING -> every line-error event damages only that aspect of the signal
-        const float pCorr = p.correction ? clampf (1.0f - berLine / 0.02f, 0.0f, 1.0f) : 0.0f;
+        // CORRECTION (error-correcting link layer) only exists on the analogue data modems. Media damage, V.90 bursts and FAX lines go
+        // through it, as on the original (its renders are made with CORRECTION on and stay damaged at 50 / 25 / 10 %)
+        const bool linkLayer = engine == kBell103 || engine == kV22bis || engine == kV32bis || engine == kV34;
+        const float pCorr = (p.correction && linkLayer) ? clampf (1.0f - berLine / 0.02f, 0.0f, 1.0f) : 0.0f;
         const bool rawBits = p.corrupt == kCorAll;
         for (auto& ch : chan) ch.em.ber = berExtra + (rawBits ? berLine * (1.0f - pCorr) : 0.0f);
         if (engine == kV90 && rawBits)
