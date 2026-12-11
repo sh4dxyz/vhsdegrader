@@ -1170,7 +1170,7 @@ void NatcomContent::paintKnob (Graphics& g, const Widget& w)
     g.setColour (Colours::white.withAlpha (0.55f)); g.drawLine (p0.x + 0.5f, p0.y + 0.6f, p1.x + 0.5f, p1.y + 0.6f, 2.0f);
     g.setColour (Colour (0xff17121f)); g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.0f);
     // labels
-    drawText (g, w.label, c.x, w.stepped ? 630.0f : c.y - rad - 9.0f, 11.0f, ink, Justification::centred, 90.0f);   // ORDER sits on the same baseline as the other legends
+    drawText (g, w.label, c.x, w.stepped ? 630.0f : c.y - rad - 12.5f, 11.0f, ink, Justification::centred, 90.0f);   // ORDER sits on the same baseline as the other legends
     if (w.stepped)
     {
         static const char* lab[] = { "4", "8PSK", "16", "32X", "64", "256" };
