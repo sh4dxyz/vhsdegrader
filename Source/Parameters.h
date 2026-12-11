@@ -81,10 +81,12 @@ inline Layout createLayout()
     { l.add (std::make_unique<juce::AudioParameterChoice> (pid (id), name, items, def)); };
 
     addB (ids::bypass, "Bypass", false); addB (ids::drop, "Drop", false); addB (ids::hold, "Hold Line", false);
-    addF (ids::noise, "Noise", 0, 1, 0.0f, pct); addF (ids::biterr, "Bit Err", 0, 1, 0.0f, pct);   // the original adds no extra noise / raw bit errors by default (its V.90 render at 50 % is bit-identical to the clean one) addF (ids::snap, "Snap", 0, 1, 0.70f, pct);
+    // NOISE / BIT ERR default to 0: the original adds no extra noise or raw bit errors by default (its V.90 render at 50 % is bit-identical to the clean one)
+    addF (ids::noise, "Noise", 0, 1, 0.0f, pct); addF (ids::biterr, "Bit Err", 0, 1, 0.0f, pct); addF (ids::snap, "Snap", 0, 1, 0.70f, pct);
     addF (ids::baud, "Baud", 0, 1, 0.5f, pct); addF (ids::rotate, "Rotate", -1, 1, 0.0f);
     addC (ids::order, "Order", choices::order, 4);
-    addF (ids::connection, "Connection", 0, 1, 1.0f, pct);   // CLEAN by default, like the original's comparison addF (ids::mix, "Mix", 0, 1, 1.0f, pct);
+    // CONNECTION defaults to 100 % (CLEAN), like the original's comparison
+    addF (ids::connection, "Connection", 0, 1, 1.0f, pct); addF (ids::mix, "Mix", 0, 1, 1.0f, pct);
 
     addC (ids::source, "Source", choices::source, 5);
     addF (ids::lowkeep, "Low Keep", 0, 400, 0, [] (float v, int) { return v < 1.0f ? juce::String ("OFF") : juce::String (juce::roundToInt (v)) + " HZ"; });

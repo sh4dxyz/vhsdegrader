@@ -231,6 +231,7 @@ public:
 
     void prepare (double sampleRate)
     {
+        prepared = true;
         fs = (float) sampleRate;
         for (int c = 0; c < 2; ++c)
         {
@@ -277,6 +278,7 @@ public:
 
     void process (float* L, float* R, int n, const Params& p, const HostInfo& host)
     {
+        if (! prepared) return;   // a host may call process before prepareToPlay: pass the audio through untouched
         configure (p);
         float* io[2] = { L, R };
         float inPeak = 0, outPeak = 0;
@@ -357,7 +359,7 @@ public:
     }
 
 private:
-    float fs = 44100.0f;
+    float fs = 44100.0f; bool prepared = false;
     Channel chan[2];
     Shared shared;
     int ctrl = 0, waveDiv = 0;
