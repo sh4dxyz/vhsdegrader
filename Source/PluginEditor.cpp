@@ -238,7 +238,8 @@ void NatcomContent::paint (Graphics& g)
     const float glitchAmt = std::pow (jlimit (0.0f, 1.0f, (0.85f - realOf (P (ids::connection))) / 0.85f), 1.3f) * (P (ids::bypass)->getValue() > 0.5f ? 0.0f : 1.0f);
     if (crtFrames > 0 || glitchAmt > 0.01f)
     {   // CRT wave (seen on the original when a retrain starts): a band sweeps CH1 from top to bottom, shifting the lines sideways with a ghost
-        const Rectangle<int> R (400, 96, 300, 248);
+        paintScope (g); paintScopeOverlay (g);              // title and tab row stay untouched; only the screen below them is disturbed
+        const Rectangle<int> R (400, 136, 300, 208);
         Image img (Image::ARGB, R.getWidth() * 2, R.getHeight() * 2, true);
         {
             Graphics ig (img);

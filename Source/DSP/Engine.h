@@ -737,7 +737,15 @@ private:
             berWindowBits = berWindowBits * 0.995f + (float) bt; berWindowErr = berWindowErr * 0.995f + (float) bf;
             const float berMeasured = (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) + (rawBits ? 0.0f : berLine * (1.0f - pCorr));
             // shown BER: on a modem, the raw line BER at this SNR (like the original's readout); the audio itself is calibrated separately
-            tele.ber.store (modemOn ? std::max (berMeasured, theoreticalBer (S.snrDb, p.order)) : berMeasured);
+            float berShown = berMeasured;
+            if (modemOn)
+            {   // raw line BER of the shown constellation at the shown SNR (the original reads ~2.4E-3 at 24 dB on the 128-point cross)
+                const int L = std::max (2, S.dispL), cn = S.dispCorner;
+                const float M = S.dispKind == 1 ? 8.0f : S.dispKind == 2 ? 4.0f : S.dispKind == 3 ? 2.0f : (float) (L * L - 4 * cn * cn);
+                const float snrLin = std::pow (10.0f, tele.snr.load() * 0.1f), bitsPer = std::max (1.0f, std::log2 (M));
+                berShown = std::max (berMeasured, clampf ((4.0f / bitsPer) * (1.0f - 1.0f / std::sqrt (M)) * qfunc (std::sqrt (3.0f * snrLin / (M - 1.0f))), 0.0f, 0.5f));
+            }
+            tele.ber.store (berShown);
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
