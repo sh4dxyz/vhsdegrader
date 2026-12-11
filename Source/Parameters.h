@@ -96,7 +96,7 @@ inline Layout createLayout()
     addC (ids::engine, "Engine", choices::engine, natcom::kV32bis);
     addC (ids::speed, "Speed", choices::speed, 7);
     l.add (std::make_unique<juce::AudioParameterInt> (pid (ids::model), "Model", 0, 4, 0));
-    addB (ids::qamany, "QAM On Any Engine", true);
+    addB (ids::qamany, "QAM On Any Engine", false);
 
     addB (ids::sync, "Sync", false); addC (ids::syncdiv, "Sync Division", choices::syncdiv, 3);
     addF (ids::chance, "Chance", 0, 1, 0.5f, pct); addC (ids::action, "Action", choices::action, 0);

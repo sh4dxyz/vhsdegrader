@@ -1248,7 +1248,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             break;
         }
         case Kind::Knob: case Kind::Stripe: case Kind::Field: case Kind::Fader:
-            if (w->prm->paramID == ids::order) touchOrder();
+            if (w->prm->paramID == ids::order || w->prm->paramID == ids::snap || w->prm->paramID == ids::baud || w->prm->paramID == ids::rotate) touchOrder();
             w->prm->beginChangeGesture(); dragStartNorm = w->prm->getValue();
             if (w->kind == Kind::Stripe || w->kind == Kind::Fader)
             {

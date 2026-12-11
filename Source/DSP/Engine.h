@@ -19,10 +19,10 @@ inline const EngineInfo& engineInfo (int i)
     static const EngineInfo t[kNumEngines] = {
         { "BELL103",  "FSK 300",       8000.0f, kCvsd,       40.0f, 2000.0f, 4, true  },
         { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3300.0f, 4, true  },
-        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3500.0f, 2, true  },
-        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3500.0f, 4, true  },
-        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 5900.0f, 4, true  },
-        { "FAX",      "V.17 T.4",      8000.0f, kFaxT4,      60.0f, 3600.0f, 4, true  },
+        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3400.0f, 2, true  },
+        { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3700.0f, 4, true  },
+        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 5800.0f, 4, true  },
+        { "FAX",      "V.17 T.4",      8000.0f, kFaxT4,      60.0f, 3400.0f, 4, true  },
         { "TAPE",     "CASSETTE",     16000.0f, kLpc10,      45.0f, 6500.0f, 4, false },
         { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 16000.0f, 4, false },
         { "STREAM",   "RA 14.4",      11025.0f, kRa144,      45.0f, 4800.0f, 4, false },
@@ -85,7 +85,7 @@ struct Params
     int order = 4;
     float connection = 0.8f, mix = 1.0f;
     int source = 5; float lowKeep = 0.0f, punch = 0.0f, loHz = 20.0f, hiHz = 20000.0f;
-    int engine = kV32bis; float speed = 14400.0f; bool qamAny = true; int model = 0;
+    int engine = kV32bis; float speed = 14400.0f; bool qamAny = false; int model = 0;
     bool sync = false; int syncDiv = 3; float chance = 0.5f; int action = kActDrop; bool autoRetrain = true, sound = true, retrain = false;
     float hiss = 0, impulse = 0, echo = 0, echoCxl = 1.0f, drift = 0, jitter = 0, clockPpm = 0, line = 1.0f, eqAdapt = 1.0f, monitor = 0, weather = 0, wxSpeed = 0.3f;
     float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
@@ -136,13 +136,13 @@ struct Shared
 //==============================================================================
 struct ModemRx
 {
-    Hilbert hil; Cascade<2> pre; Biquad lpI, lpQ;
+    Hilbert hilS; HilbertLong hil; Cascade<2> pre; Biquad lpI, lpQ;
     float env = 0.05f, symPhase = 0.0f, heldI = 0, heldQ = 0, theta = 0;
     float evmErr = 0, evmRef = 1.0e-6f;
     Rng rng { 0xBADC0DEu };
     uint64_t symbols = 0, symErrors = 0;
     float lastBaud = -1.0f;
-    void reset() { hil.reset(); pre.reset(); lpI.reset(); lpQ.reset(); env = 0.05f; symPhase = 0; heldI = heldQ = 0; lastBaud = -1.0f; }
+    void reset() { hilS.reset(); hil.reset(); pre.reset(); lpI.reset(); lpQ.reset(); env = 0.05f; symPhase = 0; heldI = heldQ = 0; lastBaud = -1.0f; }
 };
 
 struct DecisionPoint { float i, q; int ki, kq; };
@@ -195,14 +195,14 @@ struct Channel
     DelayLine dry, clean;
     float punchFast = 0, punchSlow = 0;
     // sample-rate conversion
-    Cascade<4> aa, recon;
+    Cascade<4> aa, recon; Fir reconFir;
     float txPhase = 0, rxPhase = 0, prevIn = 0, prevY = 0, curY = 0, lastPop = 0;
     std::vector<float> fifo; int fifoR = 0, fifoW = 0, fifoCount = 0;
     // codec
     std::unique_ptr<Codec> codecs[kNumCodecs][4];
     ErrorModel em;
     // modem + line
-    ModemRx modem;
+    ModemRx modem, modemHost;
     DelayLine echo; OnePole hissHp; Cascade<4> lineLp; Cascade<2> lineHp;
     float click = 0, jitterLp = 0;
     MediaFx media;
@@ -215,6 +215,7 @@ struct Channel
     DelayLine wetHist;
     float wetGain = 1.0f, holdGain = 0.0f, concealAmp = 1.0f;
     float monLp = 0;
+    float dryMs = 0, wetMs = 0, keepGain = 1.0f;
     int slipDup = 0; Biquad spec; float specCache = 0; float dubPrev[4] {};
 };
 
@@ -244,6 +245,7 @@ public:
             ch.modem.rng = Rng (5000u + (uint32_t) c * 104729u);
             ch.media.rng = Rng (77u + (uint32_t) c * 3571u);
         }
+        for (auto& ch : chan) { ch.modemHost.lpI.lowpass (fs, 3500.0f, 0.6f); ch.modemHost.lpQ.lowpass (fs, 3500.0f, 0.6f); }
         for (int b = 0; b < Telemetry::kSpec; ++b) { specBp[b].bandpass (fs, 100.0f * std::pow (60.0f, (float) b / 47.0f), 7.0f); specEnv[b] = 0.0f; }
         shared.rng = Rng (0xC0FFEEu);
         hsHp1.highpass (fs, 300.0f); hsHp2.highpass (fs, 300.0f); hsLp1.lowpass (fs, 3400.0f); hsLp2.lowpass (fs, 3400.0f);
@@ -258,7 +260,7 @@ public:
         {
             ch.dry.clear(); ch.clean.clear(); ch.wetHist.clear(); ch.echo.clear(); ch.media.ring.clear(); ch.chorus.clear(); ch.dubEcho.clear();
             ch.lpHi.reset(); ch.lpLo.reset(); ch.lpKeep.reset(); ch.aa.reset(); ch.recon.reset(); ch.lineLp.reset(); ch.lineHp.reset();
-            ch.modem.reset(); ch.txPhase = ch.rxPhase = 0; ch.prevIn = ch.prevY = ch.curY = ch.lastPop = 0; ch.fifoCount = ch.fifoR = ch.fifoW = 0;
+            ch.modem.reset(); ch.modemHost.reset(); ch.txPhase = ch.rxPhase = 0; ch.prevIn = ch.prevY = ch.curY = ch.lastPop = 0; ch.fifoCount = ch.fifoR = ch.fifoW = 0;
             ch.locutF.reset(); ch.hicutF.reset(); ch.phoneHp.reset(); ch.phoneLp.reset(); ch.vaporLp.reset();
             ch.wetGain = 1; ch.holdGain = 0; ch.grainLen = 0; ch.grainPos = 0;
             for (auto& row : ch.codecs) for (auto& c : row) if (c) c->reset();
@@ -293,6 +295,14 @@ public:
                 const float x = raw * smoothIn;
                 inPeak = std::max (inPeak, std::fabs (x));
                 wetOut[c] = processChannel (chan[c], c, x, p, hs, dryOut[c]);
+            }
+            for (int c = 0; c < 2; ++c)
+            {
+                auto& ch = chan[c];
+                ch.dryMs += 0.0003f * (dryOut[c] * dryOut[c] - ch.dryMs); ch.wetMs += 0.0003f * (wetOut[c] * wetOut[c] - ch.wetMs);
+                const float tgt = (ch.wetMs > ch.dryMs * 1.5f + 1.0e-8f) ? clampf (1.2f * std::sqrt (ch.dryMs / (ch.wetMs + 1.0e-12f)), 0.05f, 1.0f) : 1.0f;
+                ch.keepGain += (tgt - ch.keepGain) * (tgt < ch.keepGain ? 0.004f : 0.0004f);
+                wetOut[c] *= ch.keepGain;
             }
             // stereo post: width & tone & mix
             const float mix = smoothMix;
@@ -350,10 +360,10 @@ private:
     // runtime derived
     int engine = kV32bis, codecId = kG726, dubs = 1, fifoPrefill = 64, fifoLimit = 128;
     float fc = 8000.0f, txStep = 0.18f, rxStep = 0.18f;
-    float effPunch = 0.0f, echoConv = 0.0f; bool lineBypass = false;
+    float effPunch = 0.0f, echoConv = 0.0f; bool lineBypass = false, lastQamStage = false;
     int cachedLineModel = -1; float modelHi = 3700.0f, evtScale = 1.0f;
     float echoGain = 0, echoDelay = 0.2f, hissAmt = 0, impRate = 0, impAmp = 0;
-    bool modemOn = true, bandActive = false, keepActive = false, vaporOn = false;
+    bool modemOn = true, qamStage = false, bandActive = false, keepActive = false, vaporOn = false;
     float effLo = 20, effHi = 20000;
     float vaporCh = 0, wowLfo = 0, wowLfo2 = 0, retrainAmp = 0;
     float evmSmooth = 0.02f, berSmooth = 0, berWindowBits = 0, berWindowErr = 0;
@@ -378,10 +388,12 @@ private:
         fc = std::min (rate, fs);
         dubs = std::max (1, std::min (4, p.dubs));
         const int bits = p.codec == kAuto ? ei.adpcmBits : p.adpcmBits;
+        qamStage = (engine == kQam || p.qamAny);
         const bool changed = (engine != cachedEngine) || (engine == kStream && p.model != cachedModel) || (codecId != cachedCodec) || std::fabs (fc - cachedFc) > 0.5f || p.source != cachedSrc || bits != cachedBits;
         if (changed)
         {
             cachedEngine = engine; cachedModel = p.model; cachedCodec = codecId; cachedFc = fc; cachedSrc = p.source; cachedBits = bits;
+            cachedLineAmt = -1.0f;   // force the line filters to be rebuilt for the new engine / rate
             for (auto& ch : chan)
             {
                 for (int d = 0; d < 4; ++d)
@@ -389,24 +401,25 @@ private:
                     auto& c = ch.codecs[codecId][d];
                     c->prepare (fc); c->reset(); c->setBits (bits); c->setSource (p.source);
                 }
-                ch.aa.lowpass (fs, std::min (0.46f * fc, 0.46f * fs)); ch.recon.lowpass (fs, std::min (0.46f * fc, 0.46f * fs));
+                ch.aa.lowpass (fs, std::min (0.485f * fc, 0.46f * fs)); ch.recon.lowpass (fs, std::min (0.485f * fc, 0.46f * fs));
+                if (fc < fs * 0.92f) ch.reconFir.design (fs, std::min (0.53f * fc, 0.46f * fs), 401); else ch.reconFir.design (fs, 0.46f * fs, 3);
                 ch.aa.reset (); ch.recon.reset(); ch.fifoCount = 0; ch.fifoR = ch.fifoW = 0;
-                ch.modem.reset(); ch.media.ring.clear(); ch.echo.clear(); ch.media.eventRemain = 0;
+                ch.modem.reset(); ch.modemHost.reset(); ch.media.ring.clear(); ch.echo.clear(); ch.media.eventRemain = 0;
                 ch.lastPop = 0; ch.prevY = ch.curY = 0;
             }
-            fifoPrefill = std::max (3, (int) (0.006f * fc)); fifoLimit = fifoPrefill * 3 + 8;
+            fifoPrefill = std::max (3, (int) (0.002f * fc)); fifoLimit = fifoPrefill * 3 + 8;
             for (auto& ch : chan) { for (int i = 0; i < fifoPrefill; ++i) { ch.fifo[(size_t) ch.fifoW] = 0; ch.fifoW = (ch.fifoW + 1) & 8191; } ch.fifoCount = fifoPrefill; }
             modemOn = ei.modem || p.qamAny;
             if (engine == kDirect && !p.qamAny) modemOn = false;
             int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
-            const float latCodec = ((modemOn ? (float) Hilbert::D : 0.0f) + (float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-            latHost = latCodec * fs;
+            const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
+            latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
             tele.engineShown.store (engine); tele.codecShown.store (codecId);
             tele.latencyMs.store (latCodec * 1000.0f);
         }
         const bool qa = ei.modem || p.qamAny;
         const bool mo = (engine == kDirect && !p.qamAny) ? false : qa;
-        if (mo != modemOn) { modemOn = mo; changedLatency (p); }
+        if (mo != modemOn || qamStage != lastQamStage) { modemOn = mo; lastQamStage = qamStage; changedLatency (p); }
         // dubs may change latency
         if (dubs != cachedDubs) { cachedDubs = dubs; changedLatency (p); }
     }
@@ -414,9 +427,9 @@ private:
     void changedLatency (const Params&)
     {
         const int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
-        const float latCodec = ((modemOn ? (float) Hilbert::D : 0.0f) + (float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-        latHost = latCodec * fs;
-        tele.latencyMs.store (latCodec * 1000.0f);
+        const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
+        latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
+        tele.latencyMs.store (latHost / fs * 1000.0f);
     }
 
     //--------------------------------------------------------------------------
@@ -491,9 +504,11 @@ private:
         const float baudScale = std::pow (4.0f, p.baud - 0.5f);
         const int bpsym = orderBits (p.order);
         const float bps = (engine <= kV90) ? nearestValidSpeed (engine, p.speed) : p.speed;
-        S.baudHz = clampf (engineSymbolRate (engine, bps, p.model, bpsym) * baudScale, 100.0f, 0.46f * fc);
+        S.baudHz = clampf (engineSymbolRate (engine, bps, p.model, bpsym) * baudScale, 100.0f, 0.46f * (qamStage ? fs : fc));
         S.levels = orderLevels (p.order); S.psk = p.order == 1;
-        S.snap = p.snap;
+        // The constellation quantiser only colours the audio when the stage is switched on (QAM engine, or QAM ON ANY ENGINE);
+        // otherwise the modem engines stay clean, as on the original, and only the line noise acts on the signal.
+        S.snap = (engine == kQam || p.qamAny) ? p.snap : 0.0f;
         S.rotateRad = p.rotate * kPi;
         S.driftHz = p.drift + (p.weather > 0 ? storm * 25.0f * std::sin (S.wowPhase * 0.37f) : 0.0f);
 
@@ -527,7 +542,7 @@ private:
             const int mdl = std::max (0, std::min (4, p.model));
             static const float tapeHi[5] = { 6500, 6000, 3200, 5000, 9000 }, tapeEv[5] = { 1.0f, 1.5f, 1.2f, 1.2f, 0.8f };
             static const float discHi[5] = { 16000, 16000, 12000, 14000, 9000 }, discEv[5] = { 1.0f, 0.3f, 0.6f, 2.0f, 1.0f };
-            static const float strHi[5] = { 3600, 4800, 6000, 8500, 4800 }, strEv[5] = { 1.2f, 1.0f, 0.7f, 0.4f, 2.0f };
+            static const float strHi[5] = { 3550, 4800, 6000, 8500, 4800 }, strEv[5] = { 1.2f, 1.0f, 0.7f, 0.4f, 2.0f };
             modelHi = ei.hi; evtScale = 1.0f;
             if (engine == kTape)   { modelHi = tapeHi[mdl]; evtScale = tapeEv[mdl]; }
             if (engine == kDisc)   { modelHi = discHi[mdl]; evtScale = discEv[mdl]; }
@@ -536,9 +551,15 @@ private:
         if (std::fabs (lineAmt - cachedLineAmt) > 0.004f || engine != cachedLine || p.model != cachedLineModel)
         {
             cachedLineAmt = lineAmt; cachedLine = engine; cachedLineModel = p.model;
-            const float hiEng = std::min (modelHi, 0.465f * fc), loEng = ei.lo;
-            const float hiEff = lerpf (0.465f * fc, hiEng, lineAmt), loEff = lerpf (12.0f, loEng, lineAmt);
-            for (auto& ch : chan) { ch.lineLp.lowpass (fc, hiEff); ch.lineHp.highpass (fc, loEff); }
+            const float hiEng = std::min (modelHi, 0.49f * fc), loEng = ei.lo;
+            const float hiEff = lerpf (0.49f * fc, hiEng, lineAmt), loEff = lerpf (12.0f, loEng, lineAmt);
+            const bool firBand = fc < fs * 0.92f;
+            for (auto& ch : chan)
+            {
+                ch.lineHp.highpass (fc, loEff);
+                if (firBand) { ch.lineLp.lowpass (fc, 0.49f * fc); ch.reconFir.design (fs, std::min (hiEff, 0.46f * fs), 401); }   // steep linear-phase edge at the engine bandwidth
+                else ch.lineLp.lowpass (fc, hiEff);
+            }
         }
         // band split / low keep
         const float keepHz = p.lowKeep > 0.5f ? p.lowKeep : sourceKeepHz (p.source);
@@ -788,10 +809,13 @@ private:
             ch.curY = ch.lastPop;
         }
         float y = ch.prevY + (ch.curY - ch.prevY) * ch.rxPhase;
-        if (fc < fs * 0.92f) y = ch.recon.tick (y);
+        if (fc < fs * 0.92f) y = ch.reconFir.tick (y);
+        // constellation stage: audio-rate, full host bandwidth, after the engine's band edge (its harmonics extend above the modem band, as on the original)
+        if (modemOn && qamStage) y = modemTick (ch, ci, y, p, fs, true);
 
         // ---------- wet = received + untouched band, then concealment / hold
-        float wet = y + ch.clean.read (std::max (0.0f, dryDelay));
+        const float cleanD = ch.clean.read (std::max (0.0f, dryDelay));   // band that LOW KEEP / BAND leave untouched
+        float wet = y;
         ch.wetHist.push (wet);
         wet = concealAndHold (ch, ci, wet, p);
         wet *= S.gainNow;
@@ -811,6 +835,8 @@ private:
         if (p.loCut > 21.0f) wet = ch.locutF.tick (wet);
         if (p.hiCut < 19900.0f) wet = ch.hicutF.tick (wet);
         if (p.phone) wet = ch.phoneLp.tick (ch.phoneHp.tick (wet));
+
+        wet += cleanD;
 
         // ---------- monitor (listen to what the line took away)
         if (p.monitor > 0.001f) wet = wet * (1.0f - p.monitor) + (dryD - wet) * p.monitor * 1.0f;
@@ -906,31 +932,24 @@ private:
             if (d > 0) { const float prevIn = ch.dubPrev[d]; ch.dubPrev[d] = y; y = 0.62f * y + 0.38f * prevIn; y *= 0.985f; }   // misaligned re-encode: fractional offset + slight loss
             y = ch.codecs[codecId][d]->tick (y, ch.em);
         }
-        if (modemOn) y = modemTick (ch, ci, y, p);
+        if (modemOn && !qamStage) y = modemTick (ch, ci, y, p, fc, false);   // line noise only (stays inside the engine band)
         y = lineTick (ch, ci, y, p);
         return y;
     }
 
-    float modemTick (Channel& ch, int ci, float x, const Params& p)
+    float modemTick (Channel& ch, int ci, float x, const Params& p, float rate, bool host)
     {
+        // Measured on the original's demo renders: modem engines keep the whole band (flat to the Nyquist of the engine), so the audio path is NOT
+        // sampled and low-passed at the symbol rate. The constellation stage works on the analytic signal (I/Q): at every symbol instant the received
+        // point is compared with the grid (plus line noise) and the resulting error vector is held until the next symbol and added to the audio.
         Shared& S = shared;
-        ModemRx& m = ch.modem;
-        // coefficient refresh at symbol-rate change
-        if (std::fabs (S.baudHz - m.lastBaud) > 1.0f)
-        {
-            m.lastBaud = S.baudHz;
-            const float pc = clampf (0.62f * S.baudHz, 80.0f, 0.46f * fc);
-            m.pre.lowpass (fc, pc);
-            const float rc = clampf (0.55f * S.baudHz * 1.15f, 100.0f, 0.46f * fc);
-            m.lpI.lowpass (fc, rc, 0.62f); m.lpQ.lowpass (fc, rc, 0.62f);
-        }
-        const float xf = m.pre.tick (x);
-        float I, Q; m.hil.tick (xf, I, Q);
+        ModemRx& m = host ? ch.modemHost : ch.modem;
+        float I, Q; if (host) m.hil.tick (x, I, Q); else m.hilS.tick (x, I, Q);
         const float mag = std::sqrt (I * I + Q * Q);
-        const float rel = std::exp (-1.0f / (0.09f * fc));
+        const float rel = std::exp (-1.0f / (0.09f * rate));
         m.env = mag > m.env ? m.env + 0.25f * (mag - m.env) : m.env * rel;
         const float scale = std::max (m.env, 0.012f) * 1.08f;
-        m.symPhase += S.baudHz / fc;
+        m.symPhase += S.baudHz / rate;
         if (m.symPhase >= 1.0f)
         {
             m.symPhase -= 1.0f;
@@ -944,8 +963,8 @@ private:
             m.evmErr += 0.02f * ((ei * ei + eq * eq) - m.evmErr);
             m.evmRef += 0.02f * ((zi * zi + zq * zq) - m.evmRef);
             const float outI = ni * (1.0f - S.snap) + rx.i * S.snap, outQ = nq * (1.0f - S.snap) + rx.q * S.snap;
-            m.heldI = outI * scale; m.heldQ = outQ * scale;
-            if (ci == 0)
+            m.heldI = (outI - zi) * scale; m.heldQ = (outQ - zq) * scale;   // error vector, held until the next symbol
+            if (ci == 0 && host == qamStage)
             {
                 const float evm = std::sqrt (m.evmErr / std::max (m.evmRef, 1.0e-4f));
                 measuredSnr = clampf (-20.0f * std::log10 (std::max (evm, 1.0e-4f)), 0.0f, 60.0f);
@@ -955,8 +974,9 @@ private:
                 tele.constW.store ((w + 1) % Telemetry::kConst, std::memory_order_relaxed);
             }
         }
-        const float rI = m.lpI.tick (m.heldI), rQ = m.lpQ.tick (m.heldQ);
-        m.theta += kTwoPi * S.driftHz / fc; if (m.theta > kPi) m.theta -= kTwoPi; else if (m.theta < -kPi) m.theta += kTwoPi;
+        // at host rate the stepped error vector is smoothed: the original's constellation harmonics fall off steadily above the modem band
+        const float rI = I + (host ? m.lpI.tick (m.heldI) : m.heldI), rQ = Q + (host ? m.lpQ.tick (m.heldQ) : m.heldQ);
+        m.theta += kTwoPi * S.driftHz / rate; if (m.theta > kPi) m.theta -= kTwoPi; else if (m.theta < -kPi) m.theta += kTwoPi;
         const float ang = m.theta + S.rotateRad;
         if (std::fabs (ang) < 1.0e-5f) return rI;
         return rI * std::cos (ang) - rQ * std::sin (ang);

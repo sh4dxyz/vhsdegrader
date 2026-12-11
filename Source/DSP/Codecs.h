@@ -179,7 +179,7 @@ struct Cvsd : Codec
         s.hist = ((s.hist << 1) | bit) & 7;
         s.ref = s.ref * 0.995f + (bit ? s.step : -s.step);
         if (s.hist == 7 || s.hist == 0) s.step = std::min (0.12f, s.step * 1.12f + 0.0005f);
-        else s.step = std::max (0.0015f, s.step * 0.965f);
+        else s.step = std::max (0.006f, s.step * 0.965f);
     }
     float sub (float x, ErrorModel& em)
     {

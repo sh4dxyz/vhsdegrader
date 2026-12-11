@@ -193,21 +193,54 @@ struct FFT
 };
 
 //==============================================================================
-// Hilbert transformer (FIR, 31 taps, delay 15)
-struct Hilbert
+// Linear-phase windowed-sinc low-pass (steep 'brickwall' used when converting back from a low codec rate)
+struct Fir
 {
-    static constexpr int N = 31, D = 15;
+    std::vector<float> taps, buf; int n = 0, pos = 0;
+    void design (float fs, float fc, int length)
+    {
+        n = length | 1; taps.assign ((size_t) n, 0.0f); buf.assign ((size_t) n * 2, 0.0f); pos = 0;
+        const float wc = kTwoPi * clampf (fc, 10.0f, fs * 0.49f) / fs; double sum = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const float m = (float) i - (float) (n - 1) * 0.5f;
+            const float sinc = std::fabs (m) < 1.0e-6f ? wc / kPi : std::sin (wc * m) / (kPi * m);
+            const float x = (float) i / (float) (n - 1);
+            const float w = 0.35875f - 0.48829f * std::cos (kTwoPi * x) + 0.14128f * std::cos (2 * kTwoPi * x) - 0.01168f * std::cos (3 * kTwoPi * x);   // Blackman-Harris
+            taps[(size_t) i] = sinc * w; sum += taps[(size_t) i];
+        }
+        for (auto& t : taps) t = (float) ((double) t / sum);
+    }
+    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); pos = 0; }
+    float tick (float x)
+    {
+        buf[(size_t) pos] = x; buf[(size_t) (pos + n)] = x;
+        const float* b = &buf[(size_t) pos + 1];   // oldest..newest = b[0..n-1]
+        float acc = 0; for (int i = 0; i < n; ++i) acc += taps[(size_t) i] * b[i];
+        if (++pos >= n) pos = 0;
+        return acc;
+    }
+    int delay() const { return (n - 1) / 2; }
+};
+
+//==============================================================================
+// Hilbert transformer (FIR, odd length NT, delay (NT-1)/2)
+template <int NT>
+struct HilbertT
+{
+    static constexpr int N = NT, D = (NT - 1) / 2;
     float taps[N] {};
     float hist[N] {};
     int pos = 0;
-    Hilbert()
+    HilbertT()
     {
         for (int i = 0; i < N; ++i)
         {
             const int k = i - D;
             float h = 0.0f;
             if (k & 1) h = 2.0f / (kPi * (float) k);
-            const float w = 0.54f - 0.46f * std::cos (kTwoPi * i / (N - 1));
+            const float x = (float) i / (float) (N - 1);
+            const float w = 0.42f - 0.5f * std::cos (kTwoPi * x) + 0.08f * std::cos (2.0f * kTwoPi * x);   // Blackman
             taps[i] = h * w;
         }
     }
@@ -224,4 +257,6 @@ struct Hilbert
         pos = (pos + 1) % N;
     }
 };
+using Hilbert = HilbertT<31>;
+using HilbertLong = HilbertT<127>;
 } // namespace natcom
