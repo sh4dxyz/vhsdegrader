@@ -1,5 +1,6 @@
 // NATCOM Data Degrader - historical codec emulations with real bit-level error injection
 #pragma once
+#include <atomic>
 #include "Primitives.h"
 #include "RefCodecs.h"
 
@@ -407,6 +408,7 @@ struct RpeLpc : Codec
     int N = 160, sub = 40, pos = 0;
     std::vector<float> in, outq, xhist, exc;
     float prevK[MAXO + 1] {}, yhist[MAXO] {};
+    Biquad eq;   // measured on the original STREAM render: a little less low-mid than the bare RPE-LPC synthesis
 
     RpeLpc (int ord, int frameMsTimes10, int dec, int rbits, int cbits, float gainComp)
         : order (ord), frameMs10 (frameMsTimes10), decim (dec), resBits (rbits), coefBits (cbits), outScale (gainComp)
@@ -414,6 +416,7 @@ struct RpeLpc : Codec
     void prepare (float codecRate) override
     {
         fs = codecRate;
+        eq.peaking (fs, 900.0f, 0.5f, -3.0f);
         N = std::min (MAXN, std::max (80, (int) std::lrintf ((float) frameMs10 * 0.0001f * fs)));
         sub = std::max (decim * 4, N / 4); reset();
     }
@@ -422,7 +425,7 @@ struct RpeLpc : Codec
         pos = 0;
         std::fill (in.begin(), in.end(), 0.0f); std::fill (outq.begin(), outq.end(), 0.0f);
         std::fill (xhist.begin(), xhist.end(), 0.0f);
-        for (auto& v : prevK) v = 0; for (auto& v : yhist) v = 0;
+        for (auto& v : prevK) v = 0; for (auto& v : yhist) v = 0; eq.reset();
     }
     int latency() const override { return N; }
     float tick (float x, ErrorModel& em) override
@@ -503,31 +506,66 @@ struct RpeLpc : Codec
         for (int i = 1; i <= order; ++i) prevK[i] = kq[i];
         // keep input history for next frame's inverse filter
         for (int j = 0; j < MAXO; ++j) { const int idx = N - MAXO + j; xhist[(size_t) j] = idx >= 0 ? in[(size_t) idx] : 0.0f; }
-        for (int n = 0; n < nSub * sub; ++n) outq[(size_t) n] = synthOut[(size_t) n];
+        for (int n = 0; n < nSub * sub; ++n) outq[(size_t) n] = eq.tick (synthOut[(size_t) n]);
         for (int n = nSub * sub; n < N; ++n) outq[(size_t) n] = 0.0f;
     }
 };
 
 //==============================================================================
-// FAX T.4: 1-bit "thermal page" quantiser with run-length smear on bit errors
+// Granular time scrambler: Hann grains of G samples (hop G/2, constant sum), each one read at its own random offset in [-D, +D].
+// Measured on the original's FAX and TAPE renders: the waveform stays coherent only over a few ms, with the delay jumping by up to
+// +-25 ms from one grain to the next, independently on each channel; the spectrum is kept (incoherent overlap costs ~1.2 dB).
+struct Scrambler
+{
+    std::vector<float> ring; int mask = 0, w = 0, G = 64, H = 32, D = 0, phase = 0, offA = 0, offB = 0, Hmax = 32, pendingH = 0;
+    Rng rng { 777u }; uint32_t seed = 777u;
+    bool badA = false, badB = false; float env = 0.0f, hashGain = 2.2f, hashLp = 0.0f;
+    void prepare (float fs, float grainMs, float spreadMs, uint32_t sd)
+    {
+        H = std::max (4, (int) (grainMs * 0.0005f * fs)); G = 2 * H; Hmax = H; pendingH = 0; D = std::max (0, (int) (spreadMs * 0.001f * fs));
+        int n = 1; while (n < 2 * D + G + 8) n <<= 1;
+        ring.assign ((size_t) n, 0.0f); mask = n - 1; seed = sd; reset();
+    }
+    void reset() { std::fill (ring.begin(), ring.end(), 0.0f); w = 0; phase = 0; offA = offB = 0; badA = badB = false; env = 0.0f; rng.s = seed; }
+    int latency() const { return D; }
+    void setSpread (float fs, float spreadMs) { D = std::min ((int) (spreadMs * 0.001f * fs), (int) (ring.size() - (size_t) G - 8) / 2); }
+    // shorter grains (never longer than prepared): taken at the next grain boundary, no allocation
+    void setGrainMs (float fs, float grainMs) { const int h = std::max (4, std::min (Hmax, (int) (grainMs * 0.0005f * fs))); if (h != H) pendingH = h; }
+    // lineErr: called once per grain, returns true when that grain ("scan line") is hit by errors
+    template <typename ErrFn> float tick (float x, ErrFn lineErr)
+    {
+        ring[(size_t) (w & mask)] = x;
+        const float a = std::fabs (x); env += (a > env ? 0.02f : 0.0005f) * (a - env);
+        if (phase == 0 && pendingH > 0) { H = pendingH; G = 2 * H; pendingH = 0; }
+        if (phase == 0) { offA = D > 0 ? (int) (rng.uni() * (float) (2 * D + 1)) - D : 0; badA = lineErr(); }
+        if (phase == H) { offB = D > 0 ? (int) (rng.uni() * (float) (2 * D + 1)) - D : 0; badB = lineErr(); }
+        const int pb = (phase + H) % G;
+        const float wA = 0.5f - 0.5f * std::cos (kTwoPi * (float) phase / (float) G), wB = 0.5f - 0.5f * std::cos (kTwoPi * (float) pb / (float) G);
+        float sA = ring[(size_t) ((w - D - offA) & mask)], sB = ring[(size_t) ((w - D - offB) & mask)];
+        if (badA || badB)
+        {   // a corrupted line decodes to loud hash: softened white noise over what is left of the line (measured: lows kept, top end ~6 dB down)
+            hashLp += 0.45f * (rng.bi() - hashLp);
+            const float h = hashLp * 1.9f * env * hashGain;
+            if (badA) sA = sA * 0.8f + h;
+            if (badB) sB = sB * 0.8f + h;
+        }
+        ++w; if (++phase >= G) phase = 0;
+        return sA * wA + sB * wB;
+    }
+};
+
+//==============================================================================
+// FAX: the audio is sent as scan lines; each line lands with its own timing error (see Scrambler). Bit errors wreck whole lines.
 struct FaxT4 : Codec
 {
-    float acc = 0.0f, lp = 0.0f, shape = 0.0f; int hold = 0, heldBit = 0;
-    Rng rng { 4242u };
-    void reset() override { acc = lp = shape = 0; hold = 0; }
-    float tick (float x, ErrorModel& em) override
-    {
-        lp += 0.55f * (x - lp);
-        acc += lp * 1.6f;
-        int bit = acc > 0.0f ? 1 : 0;
-        const float out = bit ? 0.62f : -0.62f;
-        acc -= out;
-        if (hold > 0) { --hold; bit = heldBit; }
-        else if (em.mask (1)) { hold = 12 + (int) (rng.uni() * 140.0f); heldBit = rng.uni() < 0.5f ? 1 : 0; bit = heldBit; }
-        const float o = bit ? 0.62f : -0.62f;
-        shape += 0.45f * (o - shape);
-        return shape;
-    }
+    Scrambler sc;
+    static uint32_t nextSeed() { static std::atomic<uint32_t> n { 0x51A7u }; return n.fetch_add (0x9E37u); }
+    float rate = 24000.0f;
+    FaxT4() { sc.prepare (rate, 32.0f, 25.0f, nextSeed()); }
+    void prepare (float codecRate) override { rate = codecRate; sc.prepare (rate, 32.0f, 25.0f, sc.seed); }
+    void reset() override { sc.reset(); }
+    int latency() const override { return sc.latency(); }
+    float tick (float x, ErrorModel& em) override { sc.hashGain = 1.3f * std::pow (std::max (0.5f, em.ber / 0.0081f), 1.6f); return 1.1f * sc.tick (x, [&em] { return em.mask (32) != 0; }); }   // makeup for the incoherent overlap
 };
 
 //==============================================================================
@@ -706,10 +744,12 @@ struct Lpc10Ref : Codec
     void* enc = nullptr; void* dec = nullptr;
     int pos = 0;
     float in[180] {}, out[180] {};
-    Lpc10Ref() { enc = ref::lpc10EncNew(); dec = ref::lpc10DecNew(); }
+    // Measured on the original's V.22BIS render: much more bass and fewer upper mids than the bare LPC-10 synthesiser gives on music
+    Biquad eqLo, eqHi, eqMid;
+    Lpc10Ref() { enc = ref::lpc10EncNew(); dec = ref::lpc10DecNew(); eqLo.lowShelf (8000.0f, 90.0f, 28.0f); eqHi.highShelf (8000.0f, 700.0f, -5.0f); eqMid.peaking (8000.0f, 1000.0f, 1.0f, -2.5f); }
     ~Lpc10Ref() override { ref::lpc10EncFree (enc); ref::lpc10DecFree (dec); }
-    int latency() const override { return 390; }   // 2 frames of look-ahead in the reference analyser + synthesis delay
-    void reset() override { ref::lpc10EncReset (enc); ref::lpc10DecReset (dec); pos = 0; std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); }
+    int latency() const override { return 880; }   // look-ahead of the reference analyser + synthesis delay (measured against the dry signal)
+    void reset() override { ref::lpc10EncReset (enc); ref::lpc10DecReset (dec); eqLo.reset(); eqHi.reset(); eqMid.reset(); pos = 0; std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); }
     float tick (float x, ErrorModel& em) override
     {
         const float y = out[pos];
@@ -724,7 +764,7 @@ struct Lpc10Ref : Codec
         uint32_t m0 = em.mask (27), m1 = em.mask (27);
         for (int i = 0; i < 27; ++i) { bits[i] ^= (int32_t) ((m0 >> i) & 1u); bits[27 + i] ^= (int32_t) ((m1 >> i) & 1u); }
         ref::lpc10Decode (dec, bits, out);
-        for (auto& v : out) v = softClip (sanitize (v) * 1.7f);   // the reference synthesiser is quiet on music: makeup gain
+        for (auto& v : out) v = softClip (eqMid.tick (eqHi.tick (eqLo.tick (sanitize (v)))) * 1.7f);   // the reference synthesiser is quiet on music: makeup gain
     }
 };
 
@@ -742,7 +782,7 @@ inline std::unique_ptr<Codec> makeCodec (int id)
         case kMuLaw:       return std::make_unique<MuLaw>();
         case kSp1200:      return std::make_unique<Sp1200>();
         case kFaxT4:       return std::make_unique<FaxT4>();
-        case kRa144:       return std::make_unique<RpeLpc> (10, 225, 4, 2, 5, 2.0f);
+        case kRa144:       return std::make_unique<RpeLpc> (10, 225, 4, 2, 5, 1.6f);
         case kCdPcm:       return std::make_unique<Pcm16>();
         case kGsm:         return std::make_unique<GsmRef>();
         case kMp3:         return std::make_unique<Mp3Era>();

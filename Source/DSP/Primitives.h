@@ -79,6 +79,22 @@ struct Biquad
         const float w = kTwoPi * f / fs, c = std::cos (w), al = std::sin (w) / (2 * q);
         set (1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
     }
+    void lowShelf (float fs, float f, float gainDb, float slope = 1.0f)
+    {
+        f = clampf (f, 10.0f, fs * 0.49f);
+        const float A = std::pow (10.0f, gainDb / 40.0f), w = kTwoPi * f / fs, c = std::cos (w), sq = 2.0f * std::sqrt (A);
+        const float al = std::sin (w) * 0.5f * std::sqrt ((A + 1.0f / A) * (1.0f / slope - 1.0f) + 2.0f);
+        set (A * ((A + 1) - (A - 1) * c + sq * al), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sq * al),
+             (A + 1) + (A - 1) * c + sq * al, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sq * al);
+    }
+    void highShelf (float fs, float f, float gainDb, float slope = 1.0f)
+    {
+        f = clampf (f, 10.0f, fs * 0.49f);
+        const float A = std::pow (10.0f, gainDb / 40.0f), w = kTwoPi * f / fs, c = std::cos (w), sq = 2.0f * std::sqrt (A);
+        const float al = std::sin (w) * 0.5f * std::sqrt ((A + 1.0f / A) * (1.0f / slope - 1.0f) + 2.0f);
+        set (A * ((A + 1) + (A - 1) * c + sq * al), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq * al),
+             (A + 1) - (A - 1) * c + sq * al, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq * al);
+    }
     // magnitude response (for UI)
     float magnitude (float fs, float f) const
     {
@@ -87,6 +103,31 @@ struct Biquad
         const auto num = b0 + b1 * z1c + b2 * z2c;
         const auto den = 1.0f + a1 * z1c + a2 * z2c;
         return std::abs (num / den);
+    }
+};
+
+// Linear-phase high-pass: x (delayed) minus three cascaded moving averages (a linear-phase low-pass). O(1) per sample.
+// About 12 dB/oct below the corner, no phase rotation (the music keeps its waveform, as on the original).
+struct LinHp
+{
+    int N = 1, D = 0; std::vector<float> b1, b2, b3, dl; int p = 0, dp = 0; double s1 = 0, s2 = 0, s3 = 0;
+    static float ma3 (float f, float fs, int n) { if (f <= 0) return 1.0f; const double w = kPi * f / fs; const double h = std::sin (n * w) / (n * std::sin (w)); return (float) (h * h * h); }
+    void design (float fs, float corner)
+    {
+        int n = 3; while (n < 20001 && ma3 (corner, fs, n) > 0.293f) n += 2;   // 1 - H = 0.707 at the corner
+        N = n; D = 3 * (N - 1) / 2;
+        b1.assign ((size_t) N, 0.0f); b2 = b1; b3 = b1; dl.assign ((size_t) D + 1, 0.0f); reset();
+    }
+    void reset() { std::fill (b1.begin(), b1.end(), 0.0f); std::fill (b2.begin(), b2.end(), 0.0f); std::fill (b3.begin(), b3.end(), 0.0f); std::fill (dl.begin(), dl.end(), 0.0f); p = dp = 0; s1 = s2 = s3 = 0; }
+    int delay() const { return D; }
+    float tick (float x, float amount = 1.0f)   // amount 0 = pure delay (same latency), 1 = full high-pass
+    {
+        s1 += x - b1[(size_t) p]; b1[(size_t) p] = x; const float y1 = (float) (s1 / N);
+        s2 += y1 - b2[(size_t) p]; b2[(size_t) p] = y1; const float y2 = (float) (s2 / N);
+        s3 += y2 - b3[(size_t) p]; b3[(size_t) p] = y2; const float y3 = (float) (s3 / N);
+        if (++p >= N) { p = 0; s1 = s2 = s3 = 0; for (int k = 0; k < N; ++k) { s1 += b1[(size_t) k]; s2 += b2[(size_t) k]; s3 += b3[(size_t) k]; } }   // kill float drift
+        dl[(size_t) dp] = x; dp = (dp + 1) % (D + 1); const float xd = dl[(size_t) dp];
+        return xd - amount * y3;
     }
 };
 

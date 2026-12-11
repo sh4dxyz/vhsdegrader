@@ -19,16 +19,16 @@ inline const EngineInfo& engineInfo (int i)
     static const EngineInfo t[kNumEngines] = {
         { "BELL103",  "FSK 300",       8000.0f, kCvsd,       40.0f, 1300.0f, 4, true  },
         { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3300.0f, 4, true  },
-        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3400.0f, 2, true  },
+        { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3250.0f, 2, true  },
         { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3850.0f, 4, true  },
         { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 6700.0f, 4, true  },
         { "FAX",      "V.17 T.4",     24000.0f, kFaxT4,      40.0f, 11500.0f, 4, true  },
-        { "TAPE",     "CASSETTE",     16000.0f, kG726,       70.0f, 6100.0f, 4, false },
-        { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 22000.0f, 4, false },
+        { "TAPE",     "CASSETTE",     16000.0f, kSpeakSpell, 80.0f, 6100.0f, 4, false },
+        { "DISC",     "CD PCM",       44100.0f, kCdPcm,      10.0f, 22000.0f, 4, false },
         { "STREAM",   "RA 14.4",      11025.0f, kRa144,      45.0f, 4800.0f, 4, false },
-        { "CELL",     "GSM FR",        8000.0f, kGsm,        60.0f, 3700.0f, 4, false },
-        { "RADIO",    "HF AM",         8000.0f, kMuLaw,     200.0f, 3000.0f, 4, false },
-        { "DIRECT",   "CODEC",        16000.0f, kG726,       30.0f, 7000.0f, 4, false },
+        { "CELL",     "GSM FR",        8000.0f, kGsm,        40.0f, 3500.0f, 4, false },
+        { "RADIO",    "HF AM",         8000.0f, kMuLaw,     280.0f, 3000.0f, 4, false },
+        { "DIRECT",   "CODEC",        16000.0f, kG726,       10.0f, 9500.0f, 4, false },
         { "QAM",      "GRID",          8000.0f, kCdPcm,      45.0f, 3900.0f, 4, true  },
     };
     return t[std::max (0, std::min (kNumEngines - 1, i))];
@@ -81,15 +81,15 @@ inline int orderM (int idx) { static const int M[6] = { 4, 8, 16, 32, 64, 256 };
 struct Params
 {
     bool bypass = false, drop = false, hold = false;
-    float noise = 0.15f, bitErr = 0.08f, snap = 0.7f, baud = 0.5f, rotate = 0.0f;
+    float noise = 0.0f, bitErr = 0.0f, snap = 0.7f, baud = 0.5f, rotate = 0.0f;
     int order = 4;
-    float connection = 0.8f, mix = 1.0f;
+    float connection = 1.0f, mix = 1.0f;
     int source = 5; float lowKeep = 0.0f, punch = 0.0f, loHz = 20.0f, hiHz = 20000.0f;
     int engine = kV32bis; float speed = 14400.0f; bool qamAny = false; int model = 0;
     bool sync = false; int syncDiv = 3; float chance = 0.5f; int action = kActDrop; bool autoRetrain = true, sound = true, retrain = false;
     float hiss = 0, impulse = 0, echo = 0, echoCxl = 1.0f, drift = 0, jitter = 0, clockPpm = 0, line = 1.0f, eqAdapt = 1.0f, monitor = 0, weather = 0, wxSpeed = 0.3f;
     float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
-    int codec = kAuto, adpcmBits = 4; bool correction = true; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
+    int codec = kAuto, adpcmBits = 4; bool correction = false; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
 };
 
 struct HostInfo { double bpm = 120.0; double ppq = 0.0; bool hasPpq = false; bool playing = false; };
@@ -113,7 +113,7 @@ struct Shared
     // lorenz weather
     double lx = 1.0, ly = 1.0, lz = 1.0;
     float stormLevel = 0.0f;       // 0..1
-    float snrDb = 40.0f, berCodec = 0.0f, berTheory = 0.0f;
+    float snrDb = 40.0f, audSnrDb = 40.0f, berCodec = 0.0f, berTheory = 0.0f;
     int state = kOnline;
     int lostRemain = 0, retrainRemain = 0, retrainTotal = 1, dropRemain = 0, holdRemain = 0, cooldown = 0;
     bool holdShort = false, grainRequest = false, prevRetrainParam = false;
@@ -197,13 +197,17 @@ struct Channel
     // sample-rate conversion
     Cascade<4> aa, recon; Fir reconFir;
     float txPhase = 0, rxPhase = 0, prevIn = 0, prevY = 0, curY = 0, lastPop = 0;
+    Biquad v90Hp, v90Bp;   // V.90 downstream PCM noise shaping
+    int burstRemain = 0;  // V.90 error burst (host samples)
+    float humPhase = 0.0f, humDrift = 0.0f;   // RADIO mains hum
+    float rxHist[7] {};   // inverse-sinc^2 pre-compensation of the linear interpolator (codec rate)
     std::vector<float> fifo; int fifoR = 0, fifoW = 0, fifoCount = 0;
     // codec
     std::unique_ptr<Codec> codecs[kNumCodecs][4];
     ErrorModel em;
     // modem + line
     ModemRx modem, modemHost;
-    DelayLine echo; OnePole hissHp; Cascade<4> lineLp; Cascade<2> lineHp;
+    DelayLine echo; OnePole hissHp; Cascade<4> lineLp; LinHp lineHpLin; Biquad lineHp2; Cascade<2> lineHp4;
     float click = 0, jitterLp = 0;
     MediaFx media;
     // host-rate post
@@ -259,7 +263,7 @@ public:
         for (auto& ch : chan)
         {
             ch.dry.clear(); ch.clean.clear(); ch.wetHist.clear(); ch.echo.clear(); ch.media.ring.clear(); ch.chorus.clear(); ch.dubEcho.clear();
-            ch.lpHi.reset(); ch.lpLo.reset(); ch.lpKeep.reset(); ch.aa.reset(); ch.recon.reset(); ch.lineLp.reset(); ch.lineHp.reset();
+            ch.lpHi.reset(); ch.lpLo.reset(); ch.lpKeep.reset(); ch.aa.reset(); ch.recon.reset(); ch.lineLp.reset(); ch.lineHp2.reset(); ch.lineHp4.reset(); ch.lineHpLin.reset();
             ch.modem.reset(); ch.modemHost.reset(); ch.txPhase = ch.rxPhase = 0; ch.prevIn = ch.prevY = ch.curY = ch.lastPop = 0; ch.fifoCount = ch.fifoR = ch.fifoW = 0;
             ch.locutF.reset(); ch.hicutF.reset(); ch.phoneHp.reset(); ch.phoneLp.reset(); ch.vaporLp.reset();
             ch.wetGain = 1; ch.holdGain = 0; ch.grainLen = 0; ch.grainPos = 0;
@@ -300,7 +304,9 @@ public:
             {
                 auto& ch = chan[c];
                 ch.dryMs += 0.0003f * (dryOut[c] * dryOut[c] - ch.dryMs); ch.wetMs += 0.0003f * (wetOut[c] * wetOut[c] - ch.wetMs);
-                const float tgt = (ch.wetMs > ch.dryMs * 1.5f + 1.0e-8f) ? clampf (1.2f * std::sqrt (ch.dryMs / (ch.wetMs + 1.0e-12f)), 0.05f, 1.0f) : 1.0f;
+                // level guard: keeps the wet near the dry; on FAX / V.90 wrecked data may get louder (the original reaches ~+5 dB at 10 %), capped near +6 dB
+                const bool loudErr = engine == kFax || engine == kV90;
+                const float tgt = (ch.wetMs > ch.dryMs * (loudErr ? 4.0f : 1.5f) + 1.0e-8f) ? clampf ((loudErr ? 2.0f : 1.2f) * std::sqrt (ch.dryMs / (ch.wetMs + 1.0e-12f)), 0.05f, 1.0f) : 1.0f;
                 ch.keepGain += (tgt - ch.keepGain) * (tgt < ch.keepGain ? 0.004f : 0.0004f);
                 wetOut[c] *= ch.keepGain;
             }
@@ -326,7 +332,9 @@ public:
                     v = lo * dbToLin (-7.0f * p.tone) + hi * dbToLin (7.0f * p.tone);
                 }
                 v *= smoothOut;
-                v = softClip (v);
+                {   // output safety limiter: knee at 0.95 so the reconstruction filter's normal overshoot (after the codec-rate saturation) passes untouched
+                    const float a = std::fabs (v); if (a > 0.95f) v = (v < 0 ? -1.0f : 1.0f) * (0.95f + 0.05f * std::tanh ((a - 0.95f) / 0.05f));
+                }
                 // bypass crossfade against the unprocessed input
                 v = lerpf (v, sanitize (io[c][i]), smoothBypass);
                 outPeak = std::max (outPeak, std::fabs (v));
@@ -365,6 +373,7 @@ private:
     float echoGain = 0, echoDelay = 0.2f, hissAmt = 0, impRate = 0, impAmp = 0;
     bool modemOn = true, qamStage = false, bandActive = false, keepActive = false, vaporOn = false;
     float effLo = 20, effHi = 20000;
+    float v90Amt = 0.0f, v90Levels = 16.0f, berMargin = 20.0f, lineAmtNow = 1.0f, tapeDrive = 1.0f; bool linHpOn = false;
     float vaporCh = 0, wowLfo = 0, wowLfo2 = 0, retrainAmp = 0;
     float evmSmooth = 0.02f, berSmooth = 0, berWindowBits = 0, berWindowErr = 0;
     uint64_t lastBits[2] = {}, lastFlips[2] = {};
@@ -380,12 +389,18 @@ private:
         codecId = p.codec == kAuto ? ei.codec : p.codec;
         if (p.codec == kAuto && engine == kQam) codecId = kCdPcm;
         float rate = ei.rate;
-        if (engine == kDirect) rate = clampf (4000.0f * std::pow (22050.0f / 4000.0f, clampf (std::log (std::max (300.0f, p.speed) / 300.0f) / std::log (50000.0f / 300.0f), 0.0f, 1.0f)), 4000.0f, 22050.0f);
+        if (engine == kDirect)
+        {   // measured: at the default speed (14400) the original's DIRECT edge sits near 9.5 kHz (codec ~22 kHz); at full speed it is full band
+            const float sp = std::max (300.0f, p.speed);
+            rate = sp <= 14400.0f ? 4000.0f * std::pow (22050.0f / 4000.0f, std::log (sp / 300.0f) / std::log (14400.0f / 300.0f))
+                                  : 22050.0f * std::pow (std::max (22050.0f, fs) / 22050.0f, clampf (std::log (sp / 14400.0f) / std::log (53333.0f / 14400.0f), 0.0f, 1.0f));
+        }
         if (engine == kStream) { static const float sr[5] = { 8000.0f, 11025.0f, 16000.0f, 22050.0f, 11025.0f }; rate = sr[std::max (0, std::min (4, p.model))]; }
         const float forced = (p.codec != kAuto || engine == kDirect) ? codecForcedRate (codecId) : codecForcedRate (codecId);
-        if (engine == kDirect && p.speed >= 53000.0f) rate = fs;   // DIRECT at maximum speed = full host sample rate (transparent path)
+        const bool directFull = engine == kDirect && p.speed >= 53000.0f;   // full speed: the host rate, any codec (the original's CVSD demo is full band)
+        if (directFull) rate = fs;
         if (engine == kDisc && codecId == kCdPcm) rate = fs;         // CD path: full band, no resampling
-        if (forced > 0.0f && engine != kQam && !(engine == kDirect && p.speed >= 53000.0f) && !(engine == kDisc && codecId == kCdPcm) && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
+        if (forced > 0.0f && engine != kQam && !directFull && !(engine == kDisc && codecId == kCdPcm) && !(engine == kDisc && codecId == kCdPcm)) rate = forced;
         fc = std::min (rate, fs);
         dubs = std::max (1, std::min (4, p.dubs));
         const int bits = p.codec == kAuto ? ei.adpcmBits : p.adpcmBits;
@@ -404,17 +419,19 @@ private:
                 }
                 ch.aa.lowpass (fs, std::min (0.485f * fc, 0.46f * fs)); ch.recon.lowpass (fs, std::min (0.485f * fc, 0.46f * fs));
                 if (fc < fs * 0.92f) ch.reconFir.design (fs, std::min (0.53f * fc, 0.46f * fs), 401); else ch.reconFir.design (fs, 0.46f * fs, 3);
+                ch.v90Hp.highpass (fc, std::min (2400.0f, 0.45f * fc)); ch.v90Bp.bandpass (fc, std::min (4600.0f, 0.45f * fc), 1.4f); ch.v90Hp.reset(); ch.v90Bp.reset();
+                linHpOn = ei.lo > 30.0f && engine != kRadio; if (linHpOn) ch.lineHpLin.design (fc, ei.lo);
                 ch.aa.reset (); ch.recon.reset(); ch.fifoCount = 0; ch.fifoR = ch.fifoW = 0;
                 ch.modem.reset(); ch.modemHost.reset(); ch.media.ring.clear(); ch.echo.clear(); ch.media.eventRemain = 0;
-                ch.lastPop = 0; ch.prevY = ch.curY = 0;
+                ch.lastPop = 0; ch.prevY = ch.curY = 0; for (auto& v : ch.rxHist) v = 0.0f;
             }
             fifoPrefill = std::max (3, (int) (0.002f * fc)); fifoLimit = fifoPrefill * 3 + 8;
             for (auto& ch : chan) { for (int i = 0; i < fifoPrefill; ++i) { ch.fifo[(size_t) ch.fifoW] = 0; ch.fifoW = (ch.fifoW + 1) & 8191; } ch.fifoCount = fifoPrefill; }
             modemOn = ei.modem || p.qamAny;
             if (engine == kDirect && !p.qamAny) modemOn = false;
-            int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
+            int codecLat = chan[0].codecs[codecId][0]->latency() * dubs + (linHpOn ? chan[0].lineHpLin.delay() : 0);
             const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-            latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 24.3f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
+            latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 3.8f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
             tele.engineShown.store (engine); tele.codecShown.store (codecId);
             tele.latencyMs.store (latCodec * 1000.0f);
         }
@@ -427,9 +444,9 @@ private:
 
     void changedLatency (const Params&)
     {
-        const int codecLat = chan[0].codecs[codecId][0]->latency() * dubs;
+        const int codecLat = chan[0].codecs[codecId][0]->latency() * dubs + (linHpOn ? chan[0].lineHpLin.delay() : 0);
         const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
-        latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 24.3f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
+        latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 3.8f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
         tele.latencyMs.store (latHost / fs * 1000.0f);
     }
 
@@ -454,13 +471,29 @@ private:
         const float storm = p.weather * S.stormLevel;
         tele.storm.store (storm);
         S.conn = p.connection;
-        // SNR model
-        float snr = 8.0f + 40.0f * std::pow (clampf (p.connection, 0.0f, 1.0f), 0.8f) - p.noise * 34.0f - storm * 16.0f - p.jitter * 5.0f;
-        S.snrDb = clampf (snr, -5.0f, 60.0f);
-        S.berTheory = theoreticalBer (S.snrDb, p.order);
+        // SNR model, measured on the original's comparison renders (CLEAN line, CONNECTION 100 / 50 / 25 / 10 %): the audible line noise follows the
+        // signal at about -(SNR - 2) dB and grows smoothly (SNR ~ 46 / 15 / 10.5 / 7 dB); the line stays clean near 100 %.
+        // Bit errors only appear well below that (the modem's margin): the original never falls off an error cliff at the default settings.
+        {
+            const float c = clampf (p.connection, 0.0f, 1.0f), hi = std::max (0.0f, (c - 0.5f) / 0.5f);
+            static const float snrOff[kNumEngines] = { 2.0f, 0.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f };
+            const float snr = 3.2f + 18.2f * std::pow (c, 0.65f) + 25.0f * hi * hi + snrOff[engine] - p.noise * 34.0f - storm * 16.0f - p.jitter * 5.0f;
+            S.snrDb = clampf (snr, -5.0f, 60.0f);
+        }
+        // V.90 is digital downstream: no analogue noise, but its errors come sooner (bursts at 25 %, broken at 10 %)
+        berMargin = engine == kV90 ? 10.0f : 20.0f;
+        S.audSnrDb = S.snrDb + ((engine == kV90 || engine == kFax) ? 30.0f : 0.0f);   // digital payloads: no analogue hiss on the audio (FAX: measured, lines are either intact or wrecked)
+        S.berTheory = theoreticalBer (S.snrDb + berMargin, p.order);
         float berLine = S.berTheory + storm * storm * 0.01f;
         float berExtra = std::pow (p.bitErr, 2.3f) * 0.09f;
-        if (!modemOn) { berLine = (1.0f - p.connection) * 0.01f * (p.connection < 0.5f ? 1.0f : 0.0f); berExtra = std::pow (p.bitErr, 2.0f) * 0.12f; }
+        if (!modemOn) { {   // media engines: errors grow smoothly as the connection drops (per-engine amount, measured on the original)
+            static const float kE[kNumEngines] = { 0, 0, 0, 0, 0, 0.01f, 0.002f, 0.0004f, 0.006f, 0.05f, 0.02f, 0.01f, 0.01f };
+            static const float gE[kNumEngines] = { 1, 1, 1, 1, 1, 1.5f, 1.5f, 1.0f, 1.5f, 4.3f, 1.5f, 1.5f, 1.5f };
+            berLine = kE[engine] * std::pow (1.0f - clampf (p.connection, 0.0f, 1.0f), gE[engine]);
+            if (engine == kTape) berLine = 0.004f * std::max (0.0f, 0.5f - clampf (p.connection, 0.0f, 1.0f)) / 0.5f;   // measured: the original's tape is untouched down to 50 %
+          } berExtra = std::pow (p.bitErr, 2.0f) * 0.12f; }
+        if (engine == kFax)   // scan lines wrecked: the signal stays intact ~59 / 38 / 30 % of the time at 50 / 25 / 10 % (measured), growing smoothly
+            berLine = 0.0162f * (1.0f - clampf (p.connection, 0.0f, 1.0f)) + storm * storm * 0.01f;
         berLine = clampf (berLine, 0.0f, 0.3f); berExtra = clampf (berExtra, 0.0f, 0.3f);
         const float berTot = clampf (berLine + berExtra, 0.0f, 0.3f);
         S.berCodec = berTot;
@@ -472,6 +505,22 @@ private:
         const float pCorr = p.correction ? clampf (1.0f - berLine / 0.02f, 0.0f, 1.0f) : 0.0f;
         const bool rawBits = p.corrupt == kCorAll;
         for (auto& ch : chan) ch.em.ber = berExtra + (rawBits ? berLine * (1.0f - pCorr) : 0.0f);
+        if (engine == kV90 && rawBits)
+        {   // V.90 errors come in bursts (measured: at 25 % most of the signal is untouched, a few loud bursts; at 10 % it is mostly broken).
+            // Each channel has its own bursts; inside one, the PCM codes are badly hit.
+            const float lineB = berLine * (1.0f - pCorr);
+            const float duty = clampf (0.18f * std::pow (lineB / 5.7e-3f, 2.0f), 0.0f, 0.92f);
+            for (auto& ch : chan)
+            {
+                if (ch.burstRemain > 0) { ch.burstRemain -= (int) blockSamples; ch.em.ber = berExtra + 0.5f; }
+                else
+                {
+                    ch.em.ber = berExtra;
+                    const float meanLen = 0.075f, startRate = duty / ((1.0f - duty) * meanLen);
+                    if (S.rng.uni() < startRate * dt) ch.burstRemain = (int) ((0.03f + 0.09f * S.rng.uni()) * fs);
+                }
+            }
+        }
         {
             const float eventsPerSec = std::min (40.0f, berLine * 4.0f * fc / 6.0f);
             if (S.rng.uni() < eventsPerSec * dt && (pCorr > 0.0f || !rawBits))
@@ -507,6 +556,9 @@ private:
         const float bps = (engine <= kV90) ? nearestValidSpeed (engine, p.speed) : p.speed;
         S.baudHz = clampf (engineSymbolRate (engine, bps, p.model, bpsym) * baudScale, 100.0f, 0.46f * (qamStage ? fs : fc));
         S.levels = orderLevels (p.order); S.psk = p.order == 1;
+        if (engine == kV90)
+            v90Amt = 7.0f;   // measured level of the shaped PCM noise (kept the same at every speed: no data says otherwise)
+        else v90Amt = 0.0f;
         // The constellation quantiser only colours the audio when the stage is switched on (QAM engine, or QAM ON ANY ENGINE);
         // otherwise the modem engines stay clean, as on the original, and only the line noise acts on the signal.
         S.snap = (engine == kQam || p.qamAny) ? p.snap : 0.0f;
@@ -517,7 +569,7 @@ private:
         S.wowPhase += kTwoPi * 0.55f * dt; if (S.wowPhase > kTwoPi * 1000) S.wowPhase -= kTwoPi * 1000;
         S.flutPhase += kTwoPi * 6.3f * dt; if (S.flutPhase > kTwoPi * 1000) S.flutPhase -= kTwoPi * 1000;
         float mod = p.clockPpm * 1.0e-6f;
-        if (engine == kTape) mod += (0.0035f * std::sin (S.wowPhase) + 0.0009f * std::sin (S.flutPhase)) * (0.4f + 0.6f * (1.0f - p.connection));
+        if (engine == kTape) mod += (0.0035f * std::sin (S.wowPhase) + 0.0009f * std::sin (S.flutPhase)) * (0.4f + 0.6f * std::max (0.0f, 0.5f - clampf (p.connection, 0.0f, 1.0f)) / 0.5f);   // steady down to 50 % (measured: the 50 % render matches the clean one)
         if (engine == kDisc) mod += 0.0f;
         mod += p.jitter * 0.004f * S.rng.bi();
         mod += storm * 0.01f * std::sin (S.wowPhase * 2.3f) + S.pitchBurst;
@@ -533,17 +585,19 @@ private:
         echoGain = p.echo * std::max (0.12f, 1.0f - p.echoCxl * echoConv);
         echoDelay = (0.11f + 0.14f * (1.0f - p.line * 0.5f)) * fc;
         hissAmt = std::pow (p.hiss, 1.4f) * 0.1f + (engine == kRadio ? 0.012f * (1.0f - p.connection) : 0.0f);
-        impRate = (p.impulse * p.impulse * 40.0f + storm * p.impulse * 60.0f + (engine == kDisc ? (1.0f - p.connection) * 3.0f : 0.0f)) / fc;
+        impRate = (p.impulse * p.impulse * 40.0f + storm * p.impulse * 60.0f + (engine == kDisc ? (1.0f - p.connection) * 0.6f : 0.0f)) / fc;
         impAmp = std::sqrt (p.impulse) * 0.7f;
         // update line filters when needed
         const float lineAmt = clampf (p.line, 0.0f, 1.0f);
         lineBypass = lineAmt < 0.004f;
+        lineAmtNow = lineAmt;
+        { const float b = std::max (0.0f, 0.5f - clampf (p.connection, 0.0f, 1.0f)) / 0.5f; tapeDrive = engine == kTape ? 1.0f + 0.6f * std::pow (b, 1.5f) : 1.0f; }
         const EngineInfo& ei = engineInfo (engine);
         {
             const int mdl = std::max (0, std::min (4, p.model));
             static const float tapeHi[5] = { 6100, 6000, 3200, 5000, 9000 }, tapeEv[5] = { 1.0f, 1.5f, 1.2f, 1.2f, 0.8f };
             static const float discHi[5] = { 22000, 22000, 12000, 14000, 9000 }, discEv[5] = { 1.0f, 0.3f, 0.6f, 2.0f, 1.0f };
-            static const float strHi[5] = { 3550, 4800, 6000, 8500, 4800 }, strEv[5] = { 1.2f, 1.0f, 0.7f, 0.4f, 2.0f };
+            static const float strHi[5] = { 3400, 4800, 6000, 8500, 4800 }, strEv[5] = { 1.2f, 1.0f, 0.7f, 0.4f, 2.0f };
             modelHi = ei.hi; evtScale = 1.0f;
             if (engine == kTape)   { modelHi = tapeHi[mdl]; evtScale = tapeEv[mdl]; }
             if (engine == kDisc)   { modelHi = discHi[mdl]; evtScale = discEv[mdl]; }
@@ -553,11 +607,12 @@ private:
         {
             cachedLineAmt = lineAmt; cachedLine = engine; cachedLineModel = p.model;
             const float hiEng = std::min (modelHi, 0.49f * fc), loEng = ei.lo;
-            const float hiEff = lerpf (0.49f * fc, hiEng, lineAmt), loEff = lerpf (12.0f, loEng, lineAmt);
+            const float top = 0.49f * fc;
+            const float hiEff = lerpf (top, std::min (hiEng, top), lineAmt), loEff = lerpf (12.0f, loEng, lineAmt);
             const bool firBand = fc < fs * 0.92f;
             for (auto& ch : chan)
             {
-                ch.lineHp.highpass (fc, loEff);
+                ch.lineHp2.highpass (fc, loEff); ch.lineHp4.highpass (fc, loEff);
                 if (firBand) { ch.lineLp.lowpass (fc, 0.49f * fc); ch.reconFir.design (fs, std::min (hiEff, 0.46f * fs), 401); }   // steep linear-phase edge at the engine bandwidth
                 else ch.lineLp.lowpass (fc, hiEff);
             }
@@ -604,12 +659,15 @@ private:
         {
             const float need = 8.0f + 3.2f * (float) orderBits (p.order);
             // retrain only on a line that is degraded but recoverable; a dead line (far below the threshold) never connects, so no retrain loop
-            if (S.snrDb < need && S.snrDb > need - 14.0f) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); }
+            // retrain only when the line itself is failing (same margin for every engine)
+            if (S.snrDb + 20.0f < need && S.snrDb + 20.0f > need - 14.0f) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); }
         }
         // random line failures when not synced
         if (!p.sync)
         {
-            const float rate = std::pow (1.0f - clampf (p.connection, 0.0f, 1.0f), 2.2f) * 2.5f * p.chance;
+            // the original never drops out at the default settings down to 10 %: random failures only on an almost dead line
+            const float dead = clampf ((0.15f - p.connection) / 0.15f, 0.0f, 1.0f);
+            const float rate = dead * dead * 2.5f * p.chance;
             if (S.rng.uni() < rate * dt) triggerAction (p, 0.25f);
         }
         S.state = (S.lostRemain > 0) ? kLost : (S.retrainRemain > 0 ? kRetrain : kOnline);
@@ -807,7 +865,14 @@ private:
             if (ch.fifoCount > fifoLimit) { ch.fifoR = (ch.fifoR + 1) & 8191; --ch.fifoCount; if (ci == 0) tele.slips.fetch_add (1, std::memory_order_relaxed); }   // overflow: a sample is skipped
             if (ch.fifoCount > 0) { ch.lastPop = ch.fifo[(size_t) ch.fifoR]; ch.fifoR = (ch.fifoR + 1) & 8191; --ch.fifoCount; }
             else if (ci == 0) tele.slips.fetch_add (1, std::memory_order_relaxed);                                                                                 // underrun: a sample is repeated
-            ch.curY = ch.lastPop;
+            if (fc < fs * 0.92f)
+            {   // the linear interpolator below has a sinc^2 (f / fc) response (-4 dB at 0.375 fc): this 7-tap FIR undoes it to 0.45 fc (+-0.25 dB),
+                // so the engines stay flat up to their band edge as on the original
+                for (int k = 6; k > 0; --k) ch.rxHist[k] = ch.rxHist[k - 1];
+                ch.rxHist[0] = ch.lastPop;
+                ch.curY = 1.3714547f * ch.rxHist[3] - 0.2438569f * (ch.rxHist[2] + ch.rxHist[4]) + 0.0818522f * (ch.rxHist[1] + ch.rxHist[5]) - 0.0342513f * (ch.rxHist[0] + ch.rxHist[6]);
+            }
+            else ch.curY = ch.lastPop;
         }
         float y = ch.prevY + (ch.curY - ch.prevY) * ch.rxPhase;
         if (fc < fs * 0.92f) y = ch.reconFir.tick (y);
@@ -928,14 +993,27 @@ private:
     {
         Shared& S = shared;
         float y = v;
+        float pcmNoise = 0.0f;
+        if (engine == kV90 && v90Amt > 0.0f)
+        {   // V.90 downstream: the server sends a sparse subset of the mu-law codes and shapes the spectrum, so the quantisation
+            // error is coarse, follows the signal level and sits in the upper band (2.5..6.7 kHz, peak near 5 kHz) - measured on the original
+            const float a = clampf (std::fabs (v), 0.0f, 1.0f), c = std::log1p (255.0f * a) / std::log (256.0f);
+            const float qc = (std::floor (c * v90Levels) + 0.5f) / v90Levels;
+            const float e = (v < 0.0f ? -1.0f : 1.0f) * (std::expm1 (qc * std::log (256.0f)) / 255.0f) - v;
+            pcmNoise = ch.v90Bp.tick (ch.v90Hp.tick (e)) * v90Amt;
+        }
         for (int d = 0; d < dubs; ++d)
         {
             if (d > 0) { const float prevIn = ch.dubPrev[d]; ch.dubPrev[d] = y; y = 0.62f * y + 0.38f * prevIn; y *= 0.985f; }   // misaligned re-encode: fractional offset + slight loss
             y = ch.codecs[codecId][d]->tick (y, ch.em);
         }
+        y += pcmNoise;
+        // TAPE runs hotter into saturation as the connection drops (measured: louder, more upper harmonics on loud passages only)
+        if (engine == kTape && tapeDrive > 1.001f) y = std::tanh (y * tapeDrive * 1.5f) * (1.0f / 1.5f);   // + measured tilt (mids ~2 dB up vs the low end)
         if (modemOn && !qamStage) y = modemTick (ch, ci, y, p, fc, false);   // line noise only (stays inside the engine band)
         y = lineTick (ch, ci, y, p);
-        return y;
+        // overloads saturate here, at the codec rate, so their products stay inside the engine band (the output clipper would spray them up to 24 kHz)
+        return 0.78f * softClip (y * (1.0f / 0.78f));
     }
 
     float modemTick (Channel& ch, int ci, float x, const Params& p, float rate, bool host)
@@ -956,7 +1034,7 @@ private:
             m.symPhase -= 1.0f;
             const float zi = clampf (I / scale, -1.2f, 1.2f), zq = clampf (Q / scale, -1.2f, 1.2f);
             const float varAxis = S.psk ? 0.30f : ((float) S.levels + 1.0f) / (3.0f * (float) (S.levels - 1));
-            const float sigma = std::sqrt (varAxis) * std::pow (10.0f, -S.snrDb / 20.0f);
+            const float sigma = std::sqrt (varAxis) * std::pow (10.0f, -S.audSnrDb / 20.0f);
             const float ni = zi + sigma * m.rng.gauss(), nq = zq + sigma * m.rng.gauss();
             const DecisionPoint tx = decide (zi, zq, S.levels, S.psk), rx = decide (ni, nq, S.levels, S.psk);
             ++m.symbols; if (tx.ki != rx.ki || tx.kq != rx.kq) ++m.symErrors;
@@ -1005,7 +1083,19 @@ private:
         }
         y = mediaTick (ch, ci, y, p);
         // line filter
-        if (!lineBypass) { y = ch.lineHp.tick (y); y = ch.lineLp.tick (y); }
+        // line low edge: linear phase (the music keeps its waveform, as on the original: a minimum-phase 4th-order high-pass turned
+        // bass-heavy material upside down against the dry); its latency is fixed per engine, LINE only fades it in
+        if (linHpOn) y = ch.lineHpLin.tick (y, lineAmtNow);
+        else if (!lineBypass) y = engine == kRadio ? ch.lineHp4.tick (y) : ch.lineHp2.tick (y);   // RADIO: minimum phase like the original (its render is inverted against the dry)
+        if (!lineBypass) y = ch.lineLp.tick (y);
+        if (engine == kRadio)
+        {   // receiver mains hum, measured on the original: 100.0 Hz at about -35 dBFS (+ 200 / 300 Hz at -13 / -21 dB), weaker and drifting as the
+            // connection drops (-38 dBFS at 50 %, -45 at 10 %); added after the line filter, like the receiver's own power supply
+            const float c = clampf (p.connection, 0.0f, 1.0f), bad = 1.0f - c;
+            ch.humDrift += kTwoPi * 0.07f / fc; if (ch.humDrift > kTwoPi) ch.humDrift -= kTwoPi;
+            ch.humPhase += kTwoPi * (100.0f + 0.8f * bad * bad * std::sin (ch.humDrift)) / fc; if (ch.humPhase > kTwoPi) ch.humPhase -= kTwoPi;
+            y += 0.0178f * std::sqrt (c) * (std::sin (ch.humPhase) + 0.22f * std::sin (2.0f * ch.humPhase) + 0.09f * std::sin (3.0f * ch.humPhase));
+        }
         return y;
     }
 
@@ -1015,7 +1105,8 @@ private:
         MediaFx& m = ch.media;
         const float bad = 1.0f - clampf (p.connection, 0.0f, 1.0f);
         const float storm = tele.storm.load (std::memory_order_relaxed);
-        const float rateScale = (bad * bad * 1.6f + storm * 2.0f + p.bitErr * p.bitErr * 2.0f) * evtScale / fc;
+        static const float evtEng[kNumEngines] = { 1, 1, 1, 1, 1, 1, 1, 0.15f, 0.2f, 1, 1, 1, 1 };   // measured: the original's disc / stream glitch less often
+        const float rateScale = (bad * bad * 1.6f + storm * 2.0f + p.bitErr * p.bitErr * 2.0f) * evtScale * evtEng[engine] / fc;
         float y = x;
         switch (engine)
         {
@@ -1063,7 +1154,7 @@ private:
             case kRadio:
             {   // fading + heterodyne whistle + static
                 m.fadePhase += kTwoPi * (0.3f + 3.0f * storm) / fc;
-                const float fade = 1.0f - (0.4f * bad + 0.5f * storm) * (0.5f + 0.5f * std::sin (m.fadePhase + 2.0f * std::sin (m.fadePhase * 0.31f)));
+                const float fade = 1.0f - (0.8f * bad + 0.5f * storm) * (0.5f + 0.5f * std::sin (m.fadePhase + 2.0f * std::sin (m.fadePhase * 0.31f)));
                 y = x * clampf (fade, 0.05f, 1.0f);
                 m.buzz += kTwoPi * (1180.0f + 120.0f * std::sin (m.fadePhase * 0.2f)) / fc; if (m.buzz > kTwoPi) m.buzz -= kTwoPi;
                 y += std::sin (m.buzz) * 0.01f * (bad + storm);
