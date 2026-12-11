@@ -21,7 +21,7 @@ inline const EngineInfo& engineInfo (int i)
         { "V.22BIS",  "QAM 2400",      8000.0f, kLpc10,      45.0f, 3300.0f, 4, true  },
         { "V.32BIS",  "TCM 14400",     8000.0f, kG726,       45.0f, 3500.0f, 2, true  },
         { "V.34",     "TCM 33600",     8000.0f, kG726,       40.0f, 3500.0f, 4, true  },
-        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 6800.0f, 4, true  },
+        { "V.90",     "PCM 53333",    16000.0f, kMuLaw,      40.0f, 5900.0f, 4, true  },
         { "FAX",      "V.17 T.4",      8000.0f, kFaxT4,      60.0f, 3600.0f, 4, true  },
         { "TAPE",     "CASSETTE",     16000.0f, kLpc10,      45.0f, 6500.0f, 4, false },
         { "DISC",     "CD PCM",       44100.0f, kCdPcm,      20.0f, 16000.0f, 4, false },
