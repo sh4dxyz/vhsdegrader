@@ -92,7 +92,7 @@ inline float sourceKeepHz (int src) { static const float k[6] = { 0.0f, 0.0f, 11
 inline float sourcePunch  (int src) { static const float k[6] = { 0.0f, 0.30f, 0.10f, 0.0f, 0.10f, 0.0f }; return k[std::max (0, std::min (5, src))]; }
 // The constellation the I/Q view shows, like the original: the real one of the engine at its speed (V.32BIS 14400 = 128-point cross ...),
 // or the ORDER lattice when the QAM stage runs. kind: 0 = square / cross QAM, 1 = 8-PSK, 2 = 4-PSK (DPSK), 3 = 2-tone FSK
-inline void displayLattice (int engine, float bps, int orderIdx, bool qamStage, int& L, int& corner, int& kind)
+inline void displayLatticeRaw (int engine, float bps, int orderIdx, bool qamStage, int& L, int& corner, int& kind)
 {
     L = 8; corner = 0; kind = 0;
     auto byOrder = [&] (int o) { if (o == 1) { kind = 1; return; } static const int Ls[6] = { 2, 8, 4, 6, 8, 16 }; L = Ls[std::max (0, std::min (5, o))]; corner = L == 6 ? 1 : 0; };
@@ -109,6 +109,12 @@ inline void displayLattice (int engine, float bps, int orderIdx, bool qamStage, 
         case 4:  L = 16; return;                                                     // V.90
         default: byOrder (orderIdx); return;
     }
+}
+// every square QAM is shown as a cross (corners cut), like the V.32BIS / V.34 constellations: 4x4 -> 12, 8x8 -> 48, 16x16 -> 220 points
+inline void displayLattice (int engine, float bps, int orderIdx, bool qamStage, int& L, int& corner, int& kind)
+{
+    displayLatticeRaw (engine, bps, orderIdx, qamStage, L, corner, kind);
+    if (kind == 0 && corner == 0 && L >= 4) corner = std::max (1, (L * 3 + 8) / 16);
 }
 inline int orderLevels (int idx) { static const int L[6] = { 2, 8, 4, 6, 8, 16 }; return L[std::max (0, std::min (5, idx))]; }
 inline int orderBits (int idx) { static const int B[6] = { 2, 3, 4, 5, 6, 8 }; return B[std::max (0, std::min (5, idx))]; }
@@ -254,7 +260,8 @@ struct Channel
     Biquad vaporLp;
     DelayLine chorus, dubEcho; OnePole echoLp, toneLp, toneLp2;
     // conceal / hold
-    std::vector<float> grain; int grainLen = 0, grainPos = 0;
+    std::vector<float> grain; int grainLen = 0, grainPos = 0;   // grainLen: captured length; the loop plays its last grainLoop samples
+    int grainLoop = 0, grainStart = 0, grainTail = 0, jumpSrc = 0, jumpLeft = 0; bool grainFollow = false;   // jump*: short cross-fade when FREEZE moves the loop   // grainFollow: HOLD LINE loop that follows FREEZE live
     DelayLine wetHist;
     float wetGain = 1.0f, holdGain = 0.0f, concealAmp = 1.0f;
     float monLp = 0;
@@ -986,12 +993,13 @@ private:
         // capture a grain when leaving live state
         const bool entering = (lost || holdOn) && wasLive && ch.grainLen == 0;
         const bool restartHold = holdOn && S.grainRequest;
+        // HOLD LINE loop length from FREEZE (30 ms .. 1 s), read again at every pass so the knob acts live while holding
+        const float holdLen = 0.03f * std::pow (33.33f, clampf (p.freeze, 0.0f, 1.0f)) * fs;
+        const bool shortHold = S.holdShort && S.holdRemain > 0 && !p.hold;   // automatic stutter: fixed 30 ms grain
         if (entering || restartHold)
         {
-            float len;
-            if (holdOn) len = (S.holdShort ? 0.03f : 0.03f * std::pow (33.33f, clampf (p.freeze, 0.0f, 1.0f))) * fs;   // FREEZE = loop length, 30 ms .. 1 s
-            else len = 0.045f * fs;
-            captureGrain (ch, (int) len);
+            if (holdOn && !shortHold) captureGrain (ch, (int) ch.grain.size() - 1, (int) holdLen, true);   // keep the last second, loop its tail
+            else { const int len = (int) ((holdOn ? 0.03f : 0.045f) * fs); captureGrain (ch, len, len, false); }
             if (ci == 1 && restartHold) S.grainRequest = false;
             ch.concealAmp = 1.0f;
         }
@@ -999,14 +1007,33 @@ private:
         float conc = 0.0f;
         if (ch.grainLen > 0 && ch.wetGain < 1.0f)
         {
-            const int xf = std::max (8, ch.grainLen / 6);
-            float s = ch.grain[(size_t) ch.grainPos];
-            if (ch.grainPos >= ch.grainLen - xf)
-            {
-                const float t = (float) (ch.grainPos - (ch.grainLen - xf)) / (float) xf;
-                s = s * (1.0f - t) + ch.grain[(size_t) (ch.grainPos - (ch.grainLen - xf))] * t;
+            // the loop is always the most recent part of the capture ([grainStart, grainLen)); its end cross-fades into its start
+            if (ch.grainFollow && holdOn && !shortHold && ch.jumpLeft == 0 && ch.grainPos < ch.grainTail
+                && std::abs ((int) holdLen - ch.grainLoop) > std::max (16, ch.grainLoop / 100))
+            {   // FREEZE moved while holding: apply it now (not only at the next pass); if the play position falls outside the new loop, jump to its start with a 4 ms cross-fade
+                ch.grainLoop = (int) holdLen;
+                const int newStart = ch.grainLen - std::max (32, std::min (ch.grainLen, ch.grainLoop));
+                if (ch.grainPos < newStart) { ch.jumpSrc = ch.grainPos; ch.jumpLeft = std::max (8, (int) (0.004f * fs)); ch.grainPos = newStart; }
+                setGrainLoop (ch);
             }
-            if (++ch.grainPos >= ch.grainLen) ch.grainPos = xf;
+            float s = ch.grain[(size_t) ch.grainPos];
+            if (ch.jumpLeft > 0)
+            {
+                const float g = (float) ch.jumpLeft / (float) std::max (8, (int) (0.004f * fs));
+                s = s * (1.0f - g) + ch.grain[(size_t) std::min (ch.grainLen - 1, ch.jumpSrc)] * g;
+                ++ch.jumpSrc; --ch.jumpLeft;
+            }
+            if (ch.grainPos >= ch.grainTail)
+            {
+                const int xf = std::max (1, ch.grainLen - ch.grainTail), k = ch.grainPos - ch.grainTail;
+                const float t = (float) k / (float) xf;
+                s = s * (1.0f - t) + ch.grain[(size_t) std::min (ch.grainLen - 1, ch.grainStart + k)] * t;
+            }
+            if (++ch.grainPos >= ch.grainLen)
+            {
+                ch.grainPos = std::min (ch.grainLen - 1, ch.grainStart + (ch.grainLen - ch.grainTail));   // continue after the faded-in start
+                setGrainLoop (ch);
+            }
             int mode = p.conceal;
             if (holdOn) mode = kConcRepeat;
             if (mode == kConcAuto) mode = kConcExtrap;
@@ -1018,11 +1045,21 @@ private:
         return wet * ch.wetGain + conc * (1.0f - ch.wetGain);
     }
 
-    void captureGrain (Channel& ch, int len)
+    void captureGrain (Channel& ch, int len, int loop, bool follow)
     {
         len = std::max (32, std::min ((int) ch.grain.size() - 1, len));
         for (int i = 0; i < len; ++i) ch.grain[(size_t) i] = ch.wetHist.readInt (len - 1 - i);
-        ch.grainLen = len; ch.grainPos = 0;
+        ch.grainLen = len; ch.grainLoop = loop; ch.grainFollow = follow; ch.jumpLeft = 0;
+        ch.grainPos = len - std::max (32, std::min (len, loop));   // play from the start of the loop
+        setGrainLoop (ch);
+    }
+
+    // loop = the last grainLoop samples of the capture; cross-fade over 1/6 of it (never starting behind the play position)
+    static void setGrainLoop (Channel& ch)
+    {
+        const int L = std::max (32, std::min (ch.grainLen, ch.grainLoop));
+        ch.grainStart = ch.grainLen - L;
+        ch.grainTail = std::max (std::min (ch.grainPos, ch.grainLen - 1), ch.grainLen - std::max (8, L / 6));
     }
 
     //--------------------------------------------------------------------------
