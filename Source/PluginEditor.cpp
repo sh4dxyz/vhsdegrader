@@ -749,12 +749,23 @@ void NatcomContent::paintModem (Graphics& g)
 
     // terminal (last 5 lines; "TRAINING|nn" draws a progress bar)
     {
-        const int maxLines = 4, from = jmax (0, (int) term.size() - maxLines);
-        for (int i = from; i < (int) term.size(); ++i)
+        // like the original: the line being typed shows letter by letter with a blinking block cursor at the end of the last line;
+        // while bypassed the statistics row is hidden and the terminal gets one more line
+        const bool bypassedT = P (ids::bypass)->getValue() > 0.5f;
+        std::vector<String> shown (term.begin(), term.end());
+        if (pendingLine.isNotEmpty()) shown.push_back (pendingLine.substring (0, jmin (termTyping, pendingLine.length())));
+        const int maxLines = bypassedT ? 5 : 4, from = jmax (0, (int) shown.size() - maxLines);
+        for (int i = from; i < (int) shown.size(); ++i)
         {
             const float y = 364.0f + (float) (i - from) * 15.5f;
-            const Colour c = i == (int) term.size() - 1 ? text : text.withAlpha (0.6f);
-            const String& line = term[(size_t) i];
+            const bool last = i == (int) shown.size() - 1;
+            const Colour c = last ? text : text.withAlpha (0.6f);
+            const String& line = shown[(size_t) i];
+            if (last && (frame / 8) % 2 == 0 && ! line.startsWith ("TRAINING|"))
+            {   // block cursor right after the text
+                const float tw = font (14.0f).getStringWidthFloat (line);
+                g.setColour (text); g.fillRect (59.0f + tw + 2.0f, y - 6.0f, 8.0f, 12.0f);
+            }
             if (line.startsWith ("TRAINING|"))
             {
                 const int pct = line.fromFirstOccurrenceOf ("|", false, false).getIntValue();
@@ -765,7 +776,8 @@ void NatcomContent::paintModem (Graphics& g)
             else drawText (g, line, 59, y, 14.0f, c, Justification::centredLeft, 320.0f);
         }
     }
-    {   // live line statistics, always the last terminal row: SNR, BER, clock slips and symbol rate
+    if (P (ids::bypass)->getValue() < 0.5f)
+    {   // live line statistics, always the last terminal row: SNR, BER, clock slips and symbol rate (hidden while bypassed, like the original)
         const float ber = tele.ber.load();
         String bs = ber < 1.0e-7f ? String ("<1E-7") : "1E-" + String (jlimit (1, 7, (int) std::lround (-std::log10 (ber))));
         drawText (g, "SNR " + String (tele.snr.load(), 1) + " BER " + bs + " SLIP " + String ((int) tele.slips.load()) + " " + String (roundToInt (tele.baud.load())) + "BD", 59, 364.0f + 4.0f * 15.5f + 3.0f, 11.0f, text.withAlpha (0.8f), Justification::centredLeft, 330.0f);

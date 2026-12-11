@@ -35,8 +35,8 @@ inline const juce::StringArray conceal  { "AUTO", "MUTE", "REPEAT", "EXTRAP" };
 inline const juce::StringArray codec    { "AUTO", "LPC-10", "G.726", "CVSD", "SPEAK&SPELL", "SAM", "OKI", "MU-LAW", "SP-1200", "FAX T.4", "RA144", "CD PCM", "GSM", "MP3", "VOIP" };
 inline const juce::StringArray adpcm    { "2", "3", "4", "5" };
 inline const juce::StringArray corrupt  { "ALL", "PITCH", "GAIN", "SPECTRUM", "TIMING" };
-inline const juce::StringArray speed    { "300", "1200", "2400", "4800", "7200", "9600", "12000", "14400", "19200", "24000", "28800", "31200", "33333", "33600", "42000", "50000", "53333" };
-inline const float speedValues[] = { 300, 1200, 2400, 4800, 7200, 9600, 12000, 14400, 19200, 24000, 28800, 31200, 33333, 33600, 42000, 50000, 53333 };
+inline const juce::StringArray speed    { "300", "1200", "2400", "4800", "7200", "9600", "12000", "14400", "19200", "24000", "28800", "31200", "33333", "33600", "40000", "46667", "53333" };
+inline const float speedValues[] = { 300, 1200, 2400, 4800, 7200, 9600, 12000, 14400, 19200, 24000, 28800, 31200, 33333, 33600, 40000, 46667, 53333 };
 // sub-models per engine (the 'MODEL' selector next to SPEED)
 inline const juce::StringArray tapeModels   { "ZX", "C64", "KANSAS CITY", "MSX", "TURBO" };
 inline const juce::StringArray discModels   { "DISCMAN 1X", "ESP", "CAR", "CD-ROM 4X", "BOOMBOX" };
