@@ -951,9 +951,11 @@ void NatcomContent::paintHardware (Graphics& g)
             ColourGradient wellG (Colours::black, r.getX(), r.getY() - 4.0f, Colour (0xff2a2434), r.getX(), r.getBottom() + 4.0f, false);
             g.setGradientFill (wellG); g.fillRoundedRectangle (r.expanded (3.0f), 7.0f);
             // the key: side wall (thickness) + top face; pressed keys sink
-            const float lift = on ? 1.5f : 5.0f;
-            const Rectangle<float> top = r.translated (0.0f, 5.0f - lift).reduced (1.0f, 0.0f);
-            const Rectangle<float> wall = top.translated (0.0f, lift * 0.55f);
+            // released = standing proud (thick visible wall, top raised); pressed = sunk flush into the well
+            const float depth = on ? 0.8f : 6.0f;
+            const Rectangle<float> top = r.translated (0.0f, on ? 2.5f : -2.5f).reduced (1.0f, 0.0f);
+            const Rectangle<float> wall = top.translated (0.0f, depth);
+            if (!on) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (wall.translated (0.0f, 2.0f), 6.0f); }   // shadow cast into the well
             ColourGradient wallG (Colour (0xff8f879d), wall.getX(), wall.getY(), Colour (0xff5d556f), wall.getX(), wall.getBottom(), false);
             g.setGradientFill (wallG); g.fillRoundedRectangle (wall, 6.0f);
             g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (wall, 6.0f, 1.0f);
