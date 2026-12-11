@@ -69,6 +69,23 @@ inline float engineSymbolRate (int engine, float bps, int model, int bitsPerSymb
         default:       return bps / (float) bitsPerSymbol;
     }
 }
+// Does the SPEED control change the sound with these settings? (the UI greys it out when it does not)
+//  - QAM engine, or QAM ON ANY ENGINE on an engine whose symbol rate follows the speed: yes
+//  - DIRECT: yes, unless the codec runs at its own fixed rate (SP-1200, FAX T.4, RA144, MP3, VOIP); CD PCM switches to the host rate at full speed
+//  - V.34: yes (symbol rate 2400..3429 baud shapes the line noise)
+//  - BELL103 / V.22BIS / V.32BIS / FAX: fixed symbol rates; V.90: its PCM noise does not depend on speed; media engines: speed unused
+inline bool speedAudible (int engine, int codecSel, bool qamAny)
+{
+    const bool fixedBaud = engine == kBell103 || engine == kV22bis || engine == kV32bis || engine == kFax;
+    if (engine == kQam || (qamAny && ! fixedBaud)) return true;
+    if (engine == kDirect)
+    {
+        const int c = codecSel == kAuto ? engineInfo (kDirect).codec : codecSel;
+        return codecForcedRate (c) <= 0.0f || c == kCdPcm;
+    }
+    return engine == kV34;
+}
+
 // SOURCE: tells the processor what kind of material it is chewing, so the sub-bass / transients are treated sensibly.
 // These are the *automatic* LOW KEEP (Hz) and PUNCH amounts used while the manual LOW KEEP / PUNCH controls are at OFF / 0.
 inline float sourceKeepHz (int src) { static const float k[6] = { 0.0f, 0.0f, 110.0f, 0.0f, 70.0f, 0.0f }; return k[std::max (0, std::min (5, src))]; }   // VOCAL DRUMS BASS SYNTH GUITAR MIX

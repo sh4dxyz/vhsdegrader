@@ -560,7 +560,8 @@ void NatcomContent::paintWidgets (Graphics& g)
             case Kind::ArrowL: case Kind::ArrowR:
             {
                 const bool left = w.kind == Kind::ArrowL;
-                g.setColour (w.label == "pal" || w.label == "prog" ? accent : accent);
+                const bool spdOff = w.prm != nullptr && w.prm == P (ids::speed) && ! natcom::speedAudible (engine, indexOf (P (ids::codec)), P (ids::qamany)->getValue() > 0.5f);
+                g.setColour (spdOff ? dim.withAlpha (0.45f) : accent);   // SPEED arrows greyed when the speed has no effect (still usable)
                 Path t; const auto c = w.r.getCentre(); const float s = 5.0f;
                 if (left) t.addTriangle (c.x + s, c.y - s, c.x + s, c.y + s, c.x - s, c.y); else t.addTriangle (c.x - s, c.y - s, c.x - s, c.y + s, c.x + s, c.y);
                 g.fillPath (t);
@@ -580,9 +581,11 @@ void NatcomContent::paintWidgets (Graphics& g)
     // transmission texts
     {
         const int si = indexOf (P (ids::speed));
-        drawText (g, choices::speed[si], 154.0f, 265, 19.0f, text, Justification::centred, 70.0f);
-        drawText (g, "BPS", 184.0f, 268, 11.0f, dim);
-        g.setColour (text.withAlpha (0.6f)); g.drawLine (126.0f, 277.0f, 182.0f, 277.0f, 1.0f);
+        // greyed when SPEED has no effect with the current engine / codec (natcom::speedAudible)
+        const bool spdOn = natcom::speedAudible (engine, indexOf (P (ids::codec)), P (ids::qamany)->getValue() > 0.5f);
+        drawText (g, choices::speed[si], 154.0f, 265, 19.0f, spdOn ? text : dim.withAlpha (0.55f), Justification::centred, 70.0f);
+        drawText (g, "BPS", 184.0f, 268, 11.0f, spdOn ? dim : dim.withAlpha (0.45f));
+        g.setColour (text.withAlpha (spdOn ? 0.6f : 0.2f)); g.drawLine (126.0f, 277.0f, 182.0f, 277.0f, 1.0f);
         const auto models = choices::modelsFor (engine);
         const int mi = jlimit (0, jmax (0, models.size() - 1), indexOf (P (ids::model)));
         drawText (g, models.isEmpty() ? String ("--") : models[mi], 333.0f, 265, 11.0f, models.isEmpty() ? dim : text, Justification::centred, 90.0f);
