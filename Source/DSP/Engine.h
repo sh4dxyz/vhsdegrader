@@ -120,7 +120,7 @@ struct Telemetry
     std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 }, slips { 0 };
     static constexpr int kSpec = 48;
     float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {}, spec[kSpec] {};
-    uint8_t seg[kSeg] {};
+    uint8_t seg[kSeg] {}, segLvl[kSeg] {};   // segLvl: packet peak level, 0..255 over -60..0 dBFS
 };
 
 //==============================================================================
@@ -356,7 +356,7 @@ public:
                 }
                 // bypass crossfade against the unprocessed input
                 v = lerpf (v, sanitize (io[c][i]), smoothBypass);
-                outPeak = std::max (outPeak, std::fabs (v));
+                outPeak = std::max (outPeak, std::fabs (v)); segPeak = std::max (segPeak, std::fabs (v));
                 io[c][i] = v;
             }
             {   // 48-band log spectrum of the output (100 Hz .. 6 kHz) for the TERRAIN view
@@ -397,7 +397,7 @@ private:
     float evmSmooth = 0.02f, berSmooth = 0, berWindowBits = 0, berWindowErr = 0;
     uint64_t lastBits[2] = {}, lastFlips[2] = {};
     Biquad specBp[Telemetry::kSpec]; float specEnv[Telemetry::kSpec] {};
-    int segCounter = 0, segErr = 0, errFlashCtr = 0;
+    int segCounter = 0, segErr = 0, errFlashCtr = 0; float segPeak = 0.0f;
     uint32_t onlineAccum = 0;
 
     //--------------------------------------------------------------------------
@@ -711,8 +711,10 @@ private:
         {
             segCounter = 0;
             const int w = tele.segW.load();
-            tele.seg[w] = (uint8_t) (S.state != kOnline || p.drop ? 2 : (segErr ? 1 : 0));
-            tele.segW.store ((w + 1) % Telemetry::kSeg); segErr = 0;
+            // 0 = packet carried audio, 1 = errors, 2 = line lost / dropped, 3 = idle (nothing to send: silence)
+            tele.seg[w] = (uint8_t) (S.state != kOnline || p.drop ? 2 : (segErr ? 1 : (segPeak < 1.0e-3f ? 3 : 0)));
+            tele.segLvl[w] = (uint8_t) clampf ((20.0f * std::log10 (segPeak + 1.0e-6f) + 60.0f) / 60.0f * 255.0f, 0.0f, 255.0f);
+            tele.segW.store ((w + 1) % Telemetry::kSeg); segErr = 0; segPeak = 0.0f;
         }
         // LEDs
         int leds = 0;

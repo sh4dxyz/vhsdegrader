@@ -695,9 +695,10 @@ void NatcomContent::paintScope (Graphics& g)
             const int idx = (w + i) % n; const int s = tele.seg[idx];
             const int row = i / 16, colIdx = i % 16;
             const Rectangle<float> r (box.getX() + 6.0f + (float) colIdx * 9.4f, box.getY() + 10.0f + (float) row * 26.0f, 8.0f, 22.0f);
-            g.setColour (s == 0 ? accent.withAlpha (0.8f) : (s == 1 ? col (pl.warn) : Colour (0xffe0364d))); g.fillRect (r);
+            const float lvl = (float) tele.segLvl[idx] / 255.0f;   // brightness follows the packet's level
+            g.setColour (s == 0 ? accent.withAlpha (0.25f + 0.75f * lvl * lvl) : (s == 1 ? col (pl.warn) : (s == 2 ? Colour (0xffe0364d) : col (pl.line).withAlpha (0.35f)))); g.fillRect (r);
         }
-        drawText (g, "OK", box.getX() + 8, box.getBottom() - 10, 9.0f, accent); drawText (g, "ERR", box.getX() + 36, box.getBottom() - 10, 9.0f, col (pl.warn)); drawText (g, "LOST", box.getX() + 70, box.getBottom() - 10, 9.0f, Colour (0xffe0364d));
+        drawText (g, "OK", box.getX() + 8, box.getBottom() - 10, 9.0f, accent); drawText (g, "ERR", box.getX() + 36, box.getBottom() - 10, 9.0f, col (pl.warn)); drawText (g, "LOST", box.getX() + 70, box.getBottom() - 10, 9.0f, Colour (0xffe0364d)); drawText (g, "IDLE", box.getX() + 106, box.getBottom() - 10, 9.0f, col (pl.dim));
     }
 
     // readouts
@@ -1043,28 +1044,34 @@ void NatcomContent::paintTerrainPanel (Graphics& g)
     g.saveState(); g.reduceClipRegion (Rectangle<int> (408, 154, 278, 80));   // ridges never leave the terrain window
     const float sig = jlimit (0.0f, 1.0f, (outShown + 48.0f) / 48.0f);
     drawText (g, "[SIGNAL..] [" + String (roundToInt (sig * 100.0f)) + "%]", 683, 147, 10.0f, text, Justification::centredRight, 140.0f);
-    // terrain as a point cloud: weak peaks green, stronger ones yellow, the strongest red
+    // terrain: a waterfall in perspective. Rows arrive at the front and recede continuously towards the back (sub-row motion between two
+    // updates); every row keeps its own dot pattern. Colour follows the level: loud crests in the accent colour, middle orange, quiet red.
     const int rows = (int) terrain.size();
+    const float sub = (float) (frame % 2) * 0.5f;     // progress towards the next row (rows arrive every 2 frames)
     auto hash01 = [] (uint32_t v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return (float) (v & 0xffffff) / 16777216.0f; };
+    const Colour cLoud = accent, cMid = warn, cLow (0xffe0364d);
+    auto levelColour = [&] (float v) { return v > 0.5f ? cMid.interpolatedWith (cLoud, jlimit (0.0f, 1.0f, (v - 0.5f) / 0.35f)) : cLow.interpolatedWith (cMid, jlimit (0.0f, 1.0f, (v - 0.15f) / 0.35f)); };
     for (int r = 0; r < rows; ++r)
     {
-        const auto& row = terrain[(size_t) r];
-        const float age = (float) r / (float) jmax (1, rows - 1);                 // 0 = oldest (far), 1 = newest (near)
-        const float y0 = 226.0f - (1.0f - age) * 32.0f, inset = (1.0f - age) * 22.0f;
+        const auto& row = terrain[(size_t) r]; const uint32_t id = terrainId[(size_t) r];
+        const float depth = jlimit (0.0f, 1.0f, ((float) (rows - 1 - r) + sub) / 23.0f);   // 0 = newest (front), 1 = oldest (back)
+        const float y0 = 228.0f - depth * 46.0f, inset = depth * 34.0f, scale = 1.0f - 0.5f * depth;
+        const int hang = depth < 0.3f ? 3 : 1;   // only the front rows drop dots towards the floor; the back shows the crest lines
+        const float alpha = 1.0f - 0.75f * depth;
         for (int c = 0; c < 94; ++c)
         {
             const float fb = (float) c * 47.0f / 93.0f; const int b0 = (int) fb, b1 = jmin (47, b0 + 1);
             const float amp = natcom::lerpf (row[(size_t) b0], row[(size_t) b1], fb - (float) b0);
             const float x = 414.0f + inset + (float) c * ((266.0f - inset * 2.0f) / 93.0f);
-            for (int k = 0; k < 3; ++k)
+            for (int k = 0; k < hang; ++k)
             {
-                const uint32_t h = (uint32_t) (r * 7919 + c * 104729 + k * 1299709 + (int) (frame / 6) * 0);
-                const float u = k == 0 ? 1.0f : 0.15f + 0.8f * hash01 (h);       // dots spread from the ridge down towards the floor
+                const uint32_t h = id * 7919u + (uint32_t) c * 104729u + (uint32_t) k * 1299709u;
+                const float u = k == 0 ? 1.0f : 0.2f + 0.75f * hash01 (h);       // dots hang from the crest down towards the floor
                 const float v = amp * u;
-                if (v < 0.03f) continue;
-                const float y = y0 - v * 36.0f + (hash01 (h + 5u) - 0.5f) * 2.0f;
-                g.setColour (Colour::fromHSV (0.333f * (1.0f - jlimit (0.0f, 1.0f, v * 1.15f)), 0.9f, 1.0f, (0.22f + 0.78f * age) * (0.45f + 0.55f * jlimit (0.0f, 1.0f, v * 1.6f))));
-                g.fillRect (x + (hash01 (h + 9u) - 0.5f) * 1.5f, y, 1.5f, 1.5f);
+                if (v < 0.04f || (k > 0 && hash01 (h + 3u) > 0.45f)) continue;
+                const float y = y0 - v * 44.0f * scale + (hash01 (h + 5u) - 0.5f) * 1.5f;
+                g.setColour (levelColour (v).withAlpha (alpha * (0.5f + 0.5f * jlimit (0.0f, 1.0f, v * 1.6f))));
+                g.fillRect (x + (hash01 (h + 9u) - 0.5f) * 1.2f, y, 1.6f, 1.6f);
             }
         }
     }
@@ -1366,11 +1373,17 @@ void NatcomContent::timerCallback()
         for (auto* h : { &hSnr, &hBer, &hLoss }) while (h->size() > 120) h->erase (h->begin());
     }
     // terrain rows come from the engine's 48-band spectrum
+    // a new row every 2 frames (15 rows/s); each row keeps its own id so its dots travel with it as it recedes.
+    // Level scale follows the music: the loudest band of the last seconds sits near the top, 60 dB of range below it
     if (scopeMode == 2 && frame % 2 == 0)
     {
+        std::array<float, 48> db {}; float mx = -120.0f;
+        for (int b = 0; b < 48; ++b) { db[(size_t) b] = 20.0f * std::log10 (tele.spec[b] + 1.0e-7f); mx = jmax (mx, db[(size_t) b]); }
+        terrainTopDb = mx > terrainTopDb ? terrainTopDb + 0.5f * (mx - terrainTopDb) : jmax (-60.0f, terrainTopDb - 0.15f);
         std::array<float, 48> row {};
-        for (int b = 0; b < 48; ++b) row[(size_t) b] = jlimit (0.0f, 1.0f, (20.0f * std::log10 (tele.spec[b] + 1.0e-6f) + 62.0f) / 46.0f);
-        terrain.push_back (row); if (terrain.size() > 22) terrain.erase (terrain.begin());
+        for (int b = 0; b < 48; ++b) row[(size_t) b] = jlimit (0.0f, 1.0f, (db[(size_t) b] - (terrainTopDb + 2.0f - 60.0f)) / 60.0f);
+        terrain.push_back (row); terrainId.push_back (terrainSerial++);
+        while (terrain.size() > 24) { terrain.erase (terrain.begin()); terrainId.erase (terrainId.begin()); }
     }
     repaint();
 }

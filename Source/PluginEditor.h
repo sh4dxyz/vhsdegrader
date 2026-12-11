@@ -28,6 +28,7 @@ public:
 
     std::function<void (float)> onScaleRequested;
     void debugSetView (int scopeTab, float hx, float hy);   // used by the offline screenshot tool
+    void timerCallbackForTest() { timerCallback(); }        // offline frame-sequence tool
 
 
 private:
@@ -101,7 +102,7 @@ private:
     std::vector<juce::String> term;
     int lastState = -1, lastEngine = -1, lastSpeed = -1; int termTyping = 0; juce::String pendingLine;
     float inShown = -90, outShown = -90;
-    std::vector<std::array<float, 48>> terrain;
+    std::vector<std::array<float, 48>> terrain; std::vector<uint32_t> terrainId; uint32_t terrainSerial = 0; float terrainTopDb = -30.0f;
     std::array<float, 48> spectrumNow {};
     int lastWaveW = 0, frame = 0;
     const Widget* hoverW = nullptr; juce::Point<float> hoverPos; int hoverFrames = 0;
