@@ -80,6 +80,7 @@ private:
     void paintStripe (juce::Graphics&, const Widget&);
     void drawText (juce::Graphics&, const juce::String&, float x, float y, float h, juce::Colour, juce::Justification j = juce::Justification::centredLeft, float w = 200.0f, bool bold = false);
     juce::Font font (float h) const;
+    juce::Font caseFont (float h) const;
     const Palette& pal() const;
     juce::Colour col (juce::uint32 c) const { return juce::Colour (c); }
 
@@ -94,7 +95,7 @@ private:
     NatcomProcessor& proc;
     std::vector<Widget> widgets;
     juce::Image bg;
-    juce::Typeface::Ptr typeface;
+    juce::Typeface::Ptr typeface, caseTypeface;   // screen text (VT323) / engravings on the case (Share Tech Mono)
     Widget* active = nullptr;
     juce::Point<float> dragStart; float dragStartNorm = 0.0f;
     int scopeMode = 0;

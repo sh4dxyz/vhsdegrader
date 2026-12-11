@@ -19,14 +19,20 @@ const Palette& NatcomContent::pal() const { return kPalettes[jlimit (0, kNumPale
 
 Font NatcomContent::font (float h) const
 {
-    Font f (FontOptions (typeface).withHeight (h));
+    Font f (FontOptions (typeface).withHeight (h * 1.26f));   // VT323 draws small for its height: scaled to keep the layout
+    return f.withExtraKerningFactor (0.02f);
+}
+
+Font NatcomContent::caseFont (float h) const
+{
+    Font f (FontOptions (caseTypeface).withHeight (h));
     return f.withExtraKerningFactor (0.04f);
 }
 
 void NatcomContent::drawText (Graphics& g, const String& t, float x, float y, float h, Colour c, Justification j, float w, bool bold)
 {
     g.setColour (c);
-    g.setFont (font (h));
+    g.setFont ((y < 52.0f || y > 536.0f) ? caseFont (h) : font (h));   // header and control plate = case engravings, the rest is the screen
     Rectangle<float> r (x, y - h * 0.8f, w, h * 1.6f);
     if (j.testFlags (Justification::right)) r = Rectangle<float> (x - w, y - h * 0.8f, w, h * 1.6f);
     else if (j.testFlags (Justification::horizontallyCentred)) r = Rectangle<float> (x - w * 0.5f, y - h * 0.8f, w, h * 1.6f);
@@ -37,7 +43,9 @@ void NatcomContent::drawText (Graphics& g, const String& t, float x, float y, fl
 //==============================================================================
 NatcomContent::NatcomContent (NatcomProcessor& p) : proc (p)
 {
-    typeface = Typeface::createSystemTypefaceFor (BinaryData::ShareTechMonoRegular_ttf, BinaryData::ShareTechMonoRegular_ttfSize);
+    // VT323 (DEC VT320 terminal face, SIL OFL), like the original's screen text
+    typeface = Typeface::createSystemTypefaceFor (BinaryData::VT323Regular_ttf, BinaryData::VT323Regular_ttfSize);
+    caseTypeface = Typeface::createSystemTypefaceFor (BinaryData::ShareTechMonoRegular_ttf, BinaryData::ShareTechMonoRegular_ttfSize);
     setSize (W, H);
     setOpaque (true);
     term = { "NATCOM DATA DEGRADER", "ATZ", "OK" };
@@ -226,7 +234,9 @@ void NatcomContent::paint (Graphics& g)
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.drawImage (bg, getLocalBounds().toFloat());
     paintWidgets (g);
-    if (crtFrames > 0)
+    // the CH1 screen picks up interference as the line degrades (like the original): row jitter, grain, the odd tear line
+    const float glitchAmt = std::pow (jlimit (0.0f, 1.0f, (0.85f - realOf (P (ids::connection))) / 0.85f), 1.3f) * (P (ids::bypass)->getValue() > 0.5f ? 0.0f : 1.0f);
+    if (crtFrames > 0 || glitchAmt > 0.01f)
     {   // CRT wave (seen on the original when a retrain starts): a band sweeps CH1 from top to bottom, shifting the lines sideways with a ghost
         const Rectangle<int> R (400, 96, 300, 248);
         Image img (Image::ARGB, R.getWidth() * 2, R.getHeight() * 2, true);
@@ -241,13 +251,33 @@ void NatcomContent::paint (Graphics& g)
         for (int y = 0; y < R.getHeight(); y += 2)
         {
             const float yy = (float) (R.getY() + y), d = (yy - bandY) / 18.0f, env = std::exp (-d * d);
-            const int off = roundToInt (env * 7.0f * std::sin (yy * 0.55f + (float) frame * 1.7f));
+            int off = crtFrames > 0 ? roundToInt (env * 7.0f * std::sin (yy * 0.55f + (float) frame * 1.7f)) : 0;
+            if (glitchAmt > 0.01f)
+            {   // interference: a few rows slip sideways, changing every other frame
+                uint32_t hsh = (uint32_t) (y * 2654435761u) ^ (uint32_t) ((frame / 2) * 40503u); hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15;
+                if ((float) (hsh & 1023u) / 1023.0f < glitchAmt * 0.07f) off += (int) ((hsh >> 10) % 7u) - 3;
+            }
             g.setOpacity (1.0f);
             g.drawImage (img, R.getX() + off, (int) yy, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4);
             if (env > 0.15f) { g.setOpacity (0.35f * env); g.drawImage (img, R.getX() + off + 4, (int) yy + 2, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4); }
         }
         g.setOpacity (1.0f);
-        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect ((float) R.getX(), bandY - 2.0f, (float) R.getWidth(), 3.0f);   // bright scan line
+        if (crtFrames > 0) { g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect ((float) R.getX(), bandY - 2.0f, (float) R.getWidth(), 3.0f); }   // bright scan line
+        if (glitchAmt > 0.01f)
+        {
+            Random rnd ((int64) frame * 7919 + 17);
+            const int specks = (int) (glitchAmt * 140.0f);
+            for (int k = 0; k < specks; ++k)
+            {
+                g.setColour (col (pal().accent).withAlpha (0.10f + 0.25f * rnd.nextFloat()));
+                g.fillRect ((float) R.getX() + rnd.nextFloat() * (float) R.getWidth(), (float) R.getY() + 40.0f + rnd.nextFloat() * ((float) R.getHeight() - 40.0f), 1.0f, 1.0f);
+            }
+            if (rnd.nextFloat() < glitchAmt * 0.35f)
+            {   // tear line
+                const float ty = (float) R.getY() + 44.0f + rnd.nextFloat() * ((float) R.getHeight() - 50.0f);
+                g.setColour (Colours::white.withAlpha (0.06f + 0.10f * glitchAmt)); g.fillRect ((float) R.getX() + 6.0f, ty, (float) R.getWidth() - 12.0f, 1.0f);
+            }
+        }
     }
     else { paintScope (g); paintScopeOverlay (g); }
     paintModem (g);
@@ -438,7 +468,7 @@ void NatcomContent::paintStatic (Graphics& g)
     const auto ink = Colour (0xff3b3249);
     auto rule = [&] (float cx, float y, float halfW, const String& t)
     {
-        const float tw = font (11.0f).getStringWidthFloat (t) * 0.5f + 6.0f;
+        const float tw = caseFont (11.0f).getStringWidthFloat (t) * 0.5f + 6.0f;
         g.setColour (Colour (0xff6c6180).withAlpha (0.7f));
         g.drawLine (cx - halfW, y, cx - tw, y, 0.8f); g.drawLine (cx + tw, y, cx + halfW, y, 0.8f);
         drawText (g, t, cx, y, 11.0f, ink, Justification::centred, 140.0f);
@@ -688,20 +718,43 @@ void NatcomContent::paintScope (Graphics& g)
             const float t = (float) i * rad / 20.0f, len = (i % 5 == 0) ? 2.6f : 1.4f;
             g.drawLine (c.x + t, c.y - len, c.x + t, c.y + len, 0.6f); g.drawLine (c.x - len, c.y + t, c.x + len, c.y + t, 0.6f);
         }
-        // received symbols: small glowing squares (they sit on the lattice on a clean line)
-        const int w = tele.constW.load();
-        const int n = natcom::Telemetry::kConst;
-        for (int k = n - 1; k >= 0; --k)
+        // lattice of the modem's real constellation: every point is a small dark pixel when nothing lands on it
+        const int L = jmax (2, tele.latL.load()), cn = tele.latCorner.load(), kind = tele.latKind.load();
+        const float sc = rad * 0.6f;
+        auto latticePts = [&] (std::vector<Point<float>>& pts)
         {
-            const int idx = (w - 1 - k + n * 2) % n;
-            const float fresh = 1.0f - (float) k / (float) n;
-            const float px = c.x + tele.constI[idx] * rad * 0.6f, py = c.y - tele.constQ[idx] * rad * 0.6f;
-            g.setColour (accent.withAlpha (0.10f + 0.18f * fresh)); g.fillRect (px - 2.0f, py - 2.0f, 4.0f, 4.0f);
-            g.setColour ((k < 16 ? accent.brighter (0.5f) : accent).withAlpha (0.35f + 0.65f * fresh)); g.fillRect (px - 1.0f, py - 1.0f, 2.0f, 2.0f);
-        }
-        {   // MKR1 follows the latest symbol
-            const int li = (w - 1 + n) % n;
-            const float px = c.x + tele.constI[li] * rad * 0.6f, py = c.y - tele.constQ[li] * rad * 0.6f;
+            if (kind == 1) for (int k = 0; k < 8; ++k) { const float an = (float) k * MathConstants<float>::pi / 4.0f; pts.push_back ({ 0.9f * std::cos (an), 0.9f * std::sin (an) }); }
+            else if (kind == 2) for (int k = 0; k < 4; ++k) { const float an = MathConstants<float>::pi * (0.25f + 0.5f * (float) k); pts.push_back ({ 0.9f * std::cos (an), 0.9f * std::sin (an) }); }
+            else if (kind == 3) { pts.push_back ({ -0.7f, 0.0f }); pts.push_back ({ 0.7f, 0.0f }); }
+            else for (int a2 = 0; a2 < L; ++a2) for (int b2 = 0; b2 < L; ++b2)
+            {
+                if (cn > 0 && (a2 < cn || a2 >= L - cn) && (b2 < cn || b2 >= L - cn)) continue;
+                pts.push_back ({ (float) a2 * 2.0f / (float) (L - 1) - 1.0f, (float) b2 * 2.0f / (float) (L - 1) - 1.0f });
+            }
+        };
+        std::vector<Point<float>> pts; latticePts (pts);
+        g.setColour (accent.withAlpha (0.22f));
+        for (auto& q : pts) g.fillRect (c.x + q.x * sc - 0.7f, c.y - q.y * sc - 0.7f, 1.4f, 1.4f);
+        // received symbols light up with the music (nothing lights while bypassed, like the original)
+        const bool bypassedIQ = P (ids::bypass)->getValue() > 0.5f;
+        const int w = tele.constW.load();
+        const int n = natcom::Telemetry::kConst, shown = n;
+        int lastLit = -1;
+        if (! bypassedIQ)
+            for (int k = shown - 1; k >= 0; --k)
+            {
+                const int idx = (w - 1 - k + n * 2) % n;
+                const float fresh = 1.0f - (float) k / (float) shown, lvl = tele.constA[idx];
+                const float al = std::pow (fresh, 0.7f) * lvl;
+                if (al < 0.03f) continue;
+                const float px = c.x + tele.constI[idx] * sc, py = c.y - tele.constQ[idx] * sc;
+                g.setColour (accent.withAlpha (0.30f * al)); g.fillRect (px - 2.0f, py - 2.0f, 4.0f, 4.0f);
+                g.setColour (accent.brighter (0.4f + 0.4f * fresh).withAlpha (jmin (1.0f, 0.25f + al))); g.fillRect (px - 1.0f, py - 1.0f, 2.0f, 2.0f);
+                if (k < 4 && lastLit < 0) lastLit = idx;
+            }
+        if (lastLit >= 0)
+        {   // MKR1 follows the latest lit symbol
+            const float px = c.x + tele.constI[lastLit] * sc, py = c.y - tele.constQ[lastLit] * sc;
             g.setColour (text); Path tri; tri.addTriangle (px - 3.5f, py - 9.0f, px + 3.5f, py - 9.0f, px, py - 3.5f); g.fillPath (tri);
             drawText (g, "1", px + 6.0f, py - 7.0f, 8.5f, text);
         }
@@ -804,16 +857,36 @@ void NatcomContent::paintModem (Graphics& g)
         for (int k = 0; k < 13; ++k) { g.setColour ((float) k / 13.0f < prog ? text.withAlpha (0.85f) : col (pl.line).withAlpha (0.5f)); g.fillRect (rb.getX() + 5.0f + (float) k * 6.0f, rb.getY() + 14.0f, 4.0f, 1.6f); }
     }
 
-    // LEDs
+    // LEDs, driven like a real modem front panel (as on the original):
+    //  bypassed: AA + EC on, MR blinking slowly; online: AA CD OH EC MR steady, RD / SD / TR flickering with the data, HS on at 9600 bit/s and up;
+    //  retraining: CD off, RD / SD racing; carrier lost: only OH and AA
     const char* names[] = { "HS", "AA", "CD", "OH", "RD", "SD", "TR", "EC", "MR" };
-    const int leds = tele.leds.load();
-    const int bits[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256 };
-    for (int i = 0; i < 9; ++i)
     {
-        const float cx = 68.0f + (float) i * 26.0f; const bool on = (leds & bits[i]) != 0;
-        g.setColour (on ? accent.withAlpha (0.3f) : Colours::transparentBlack); if (on) g.fillEllipse (cx - 6.5f, 324.5f, 13.0f, 13.0f);
-        g.setColour (on ? accent.brighter (0.3f) : col (pl.line).withAlpha (0.9f)); g.fillEllipse (cx - 3.0f, 328.0f, 6.0f, 6.0f);
-        drawText (g, names[i], cx, 346, 10.5f, dim, Justification::centred, 24.0f);
+        const bool byp = P (ids::bypass)->getValue() > 0.5f;
+        const int eng = indexOf (P (ids::engine));
+        const float bps = eng <= natcom::kV90 ? natcom::nearestValidSpeed (eng, choices::speedValues[indexOf (P (ids::speed))]) : 0.0f;
+        const float lvl = jlimit (0.0f, 1.0f, (tele.outDb.load() + 50.0f) / 40.0f);   // data activity follows the signal
+        auto flick = [&] (int salt, float rate) { uint32_t h = (uint32_t) (frame * 2654435761u) ^ (uint32_t) (salt * 40503u); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (float) (h & 1023u) / 1023.0f < rate; };
+        bool on[9] {};
+        if (byp) { on[1] = true; on[7] = true; on[8] = (frame / 15) % 2 == 0; }
+        else if (state == natcom::kRetrain) { on[1] = on[3] = on[7] = on[8] = true; on[4] = flick (4, 0.7f); on[5] = flick (5, 0.7f); on[6] = true; }
+        else if (state == natcom::kLost) { on[1] = on[3] = true; }
+        else
+        {
+            on[0] = bps >= 9600.0f; on[1] = on[2] = on[3] = on[7] = on[8] = true;
+            on[4] = flick (4, 0.25f + 0.6f * lvl); on[5] = flick (5, 0.2f + 0.6f * lvl); on[6] = flick (6, 0.15f + 0.5f * lvl);
+        }
+        for (int i = 0; i < 9; ++i)
+        {   // small light lamps: grey dot when off, bright dot with a soft halo when on
+            const float cx = 68.0f + (float) i * 26.0f, cy = 331.0f;
+            if (on[i])
+            {
+                g.setColour (accent.withAlpha (0.18f)); g.fillEllipse (cx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+                g.setColour (accent.brighter (0.6f)); g.fillEllipse (cx - 2.2f, cy - 2.2f, 4.4f, 4.4f);
+            }
+            else { g.setColour (dim.withAlpha (0.35f)); g.fillEllipse (cx - 2.0f, cy - 2.0f, 4.0f, 4.0f); }
+            drawText (g, names[i], cx, 346, 10.5f, dim, Justification::centred, 24.0f);
+        }
     }
 
     // terminal (last 5 lines; "TRAINING|nn" draws a progress bar)

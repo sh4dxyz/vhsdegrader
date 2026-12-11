@@ -35,7 +35,7 @@ juce_add_plugin(NATCOM
     AU_MAIN_TYPE kAudioUnitType_Effect
     BUNDLE_ID com.natcom.datadegrader)
 
-juce_add_binary_data(NatcomAssets SOURCES Assets/ShareTechMono-Regular.ttf)
+juce_add_binary_data(NatcomAssets SOURCES Assets/ShareTechMono-Regular.ttf Assets/VT323-Regular.ttf)
 
 file(GLOB NATCOM_REF_C CONFIGURE_DEPENDS
     Source/DSP/ref/g72x/*.c Source/DSP/ref/gsm/*.c Source/DSP/ref/lpc10/*.c)

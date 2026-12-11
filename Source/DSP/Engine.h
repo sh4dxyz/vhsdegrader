@@ -90,6 +90,26 @@ inline bool speedAudible (int engine, int codecSel, bool qamAny)
 // These are the *automatic* LOW KEEP (Hz) and PUNCH amounts used while the manual LOW KEEP / PUNCH controls are at OFF / 0.
 inline float sourceKeepHz (int src) { static const float k[6] = { 0.0f, 0.0f, 110.0f, 0.0f, 70.0f, 0.0f }; return k[std::max (0, std::min (5, src))]; }   // VOCAL DRUMS BASS SYNTH GUITAR MIX
 inline float sourcePunch  (int src) { static const float k[6] = { 0.0f, 0.30f, 0.10f, 0.0f, 0.10f, 0.0f }; return k[std::max (0, std::min (5, src))]; }
+// The constellation the I/Q view shows, like the original: the real one of the engine at its speed (V.32BIS 14400 = 128-point cross ...),
+// or the ORDER lattice when the QAM stage runs. kind: 0 = square / cross QAM, 1 = 8-PSK, 2 = 4-PSK (DPSK), 3 = 2-tone FSK
+inline void displayLattice (int engine, float bps, int orderIdx, bool qamStage, int& L, int& corner, int& kind)
+{
+    L = 8; corner = 0; kind = 0;
+    auto byOrder = [&] (int o) { if (o == 1) { kind = 1; return; } static const int Ls[6] = { 2, 8, 4, 6, 8, 16 }; L = Ls[std::max (0, std::min (5, o))]; corner = L == 6 ? 1 : 0; };
+    if (qamStage) { byOrder (orderIdx); return; }
+    switch (engine)
+    {
+        case 0:  kind = 3; return;                                                   // BELL103: FSK
+        case 1:  if (bps < 2000.0f) kind = 2; else L = 4; return;                    // V.22BIS: DPSK 1200 / 16-QAM 2400
+        case 2: case 5:                                                              // V.32BIS, FAX (V.17): TCM cross constellations
+            if (bps >= 14400.0f) { L = 12; corner = 2; } else if (bps >= 12000.0f) L = 8; else if (bps >= 9600.0f) { L = 6; corner = 1; }
+            else if (bps >= 7200.0f) L = 4; else kind = 2;
+            return;
+        case 3:  L = 16; corner = 3; return;                                         // V.34: large shell-mapped constellation
+        case 4:  L = 16; return;                                                     // V.90
+        default: byOrder (orderIdx); return;
+    }
+}
 inline int orderLevels (int idx) { static const int L[6] = { 2, 8, 4, 6, 8, 16 }; return L[std::max (0, std::min (5, idx))]; }
 inline int orderBits (int idx) { static const int B[6] = { 2, 3, 4, 5, 6, 8 }; return B[std::max (0, std::min (5, idx))]; }
 inline int orderM (int idx) { static const int M[6] = { 4, 8, 16, 32, 64, 256 }; return M[std::max (0, std::min (5, idx))]; }
@@ -119,7 +139,8 @@ struct Telemetry
     std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, stallFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
     std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 }, slips { 0 };
     static constexpr int kSpec = 48;
-    float constI[kConst] {}, constQ[kConst] {}, wave[kWave] {}, spec[kSpec] {};
+    float constI[kConst] {}, constQ[kConst] {}, constA[kConst] {}, wave[kWave] {}, spec[kSpec] {};   // constA: music level carried by each shown symbol (0..1)
+    std::atomic<int> latL { 12 }, latCorner { 2 }, latKind { 0 };   // lattice shown on I/Q: L x L grid minus corner blocks; kind 0 = QAM, 1 = 8-PSK, 2 = 4-PSK, 3 = FSK
     uint8_t seg[kSeg] {}, segLvl[kSeg] {};   // segLvl: packet peak level, 0..255 over -60..0 dBFS
 };
 
@@ -136,6 +157,7 @@ struct Shared
     bool holdShort = false, grainRequest = false, prevRetrainParam = false;
     float baudHz = 2400.0f;
     int levels = 8; bool psk = false;
+    int dispL = 12, dispCorner = 2, dispKind = 0;   // the modem's real constellation, for the I/Q view
     float driftHz = 0, rotateRad = 0, snap = 0;
     float pitchMod = 0;           // fractional pitch/timing modulation applied to tx clock
     float wowPhase = 0, flutPhase = 0;
@@ -578,6 +600,8 @@ private:
         const float bps = (engine <= kV90) ? nearestValidSpeed (engine, p.speed) : p.speed;
         S.baudHz = clampf (engineSymbolRate (engine, bps, p.model, bpsym) * baudScale, 100.0f, 0.46f * (qamStage ? fs : fc));
         S.levels = orderLevels (p.order); S.psk = p.order == 1;
+        displayLattice (engine, bps, p.order, qamStage, S.dispL, S.dispCorner, S.dispKind);
+        tele.latL.store (S.dispL); tele.latCorner.store (S.dispCorner); tele.latKind.store (S.dispKind);
         if (engine == kV90)
             v90Amt = 7.0f;   // measured level of the shaped PCM noise (kept the same at every speed: no data says otherwise)
         else v90Amt = 0.0f;
@@ -711,7 +735,9 @@ private:
             uint64_t bt = 0, bf = 0;
             for (int c = 0; c < 2; ++c) { bt += chan[c].em.bitsTotal - lastBits[c]; bf += chan[c].em.bitsFlipped - lastFlips[c]; lastBits[c] = chan[c].em.bitsTotal; lastFlips[c] = chan[c].em.bitsFlipped; }
             berWindowBits = berWindowBits * 0.995f + (float) bt; berWindowErr = berWindowErr * 0.995f + (float) bf;
-            tele.ber.store ((berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) + (rawBits ? 0.0f : berLine * (1.0f - pCorr)));
+            const float berMeasured = (berWindowBits > 100.0f ? berWindowErr / berWindowBits : 0.0f) + (rawBits ? 0.0f : berLine * (1.0f - pCorr));
+            // shown BER: on a modem, the raw line BER at this SNR (like the original's readout); the audio itself is calibrated separately
+            tele.ber.store (modemOn ? std::max (berMeasured, theoreticalBer (S.snrDb, p.order)) : berMeasured);
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
@@ -1052,16 +1078,21 @@ private:
                 // spread as it degrades); the raw cloud only while retraining
                 const bool training = S.state == kRetrain;
                 // a modem carries scrambled data: the shown symbols cover the whole lattice evenly (as on the original), with this line's noise
-                float gI, gQ;
-                if (S.psk) { const float ang = (float) (m.rng.next() % 8u) * (kPi / 4.0f); gI = 0.9f * std::cos (ang); gQ = 0.9f * std::sin (ang); }
+                float gI = 0.0f, gQ = 0.0f;
+                const uint32_t rr = m.rng.next();
+                if (S.dispKind == 1) { const float ang = (float) (rr % 8u) * (kPi / 4.0f); gI = 0.9f * std::cos (ang); gQ = 0.9f * std::sin (ang); }
+                else if (S.dispKind == 2) { const float ang = kPi * 0.25f + (float) (rr % 4u) * (kPi * 0.5f); gI = 0.9f * std::cos (ang); gQ = 0.9f * std::sin (ang); }
+                else if (S.dispKind == 3) { gI = (rr & 1u) ? 0.7f : -0.7f; gQ = 0.0f; }
                 else
                 {
-                    const int L = std::max (2, S.levels); int a, b2;
-                    do { a = (int) (m.rng.next() % (uint32_t) L); b2 = (int) (m.rng.next() % (uint32_t) L); } while (L == 6 && (a == 0 || a == 5) && (b2 == 0 || b2 == 5));
+                    const int L = std::max (2, S.dispL), cn = S.dispCorner; int a, b2; uint32_t r2 = rr;
+                    do { a = (int) (r2 % (uint32_t) L); b2 = (int) ((r2 / (uint32_t) L) % (uint32_t) L); r2 = m.rng.next(); }
+                    while (cn > 0 && (a < cn || a >= L - cn) && (b2 < cn || b2 >= L - cn));
                     gI = (float) a * 2.0f / (float) (L - 1) - 1.0f; gQ = (float) b2 * 2.0f / (float) (L - 1) - 1.0f;
                 }
                 const float dI = training ? ni : gI + ei, dQ = training ? nq : gQ + eq;
                 tele.constI[w] = clampf (dI, -1.3f, 1.3f); tele.constQ[w] = clampf (dQ, -1.3f, 1.3f);
+                tele.constA[w] = clampf ((20.0f * std::log10 (m.env + 1.0e-6f) + 42.0f) / 36.0f, 0.0f, 1.0f);   // lit by the music
                 tele.constW.store ((w + 1) % Telemetry::kConst, std::memory_order_relaxed);
             }
         }
