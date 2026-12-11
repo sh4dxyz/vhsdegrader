@@ -395,7 +395,7 @@ void NatcomContent::paintHeader (Graphics& g)
     // logo bars
     for (int i = 0; i < 6; ++i)
     {   // vent slots cut into the case (like the original): dark deep interior, shadowed upper wall, light catching the lower lip
-        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 14.0f, 6.0f, 26.0f);   // clear of the line below
+        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 17.0f, 6.0f, 24.0f);   // centred on the NATCOM lettering, clear of the line below
         g.setColour (Colours::white.withAlpha (0.65f)); g.fillRoundedRectangle (sl.translated (0.0f, 1.2f).expanded (0.6f), 3.2f);   // lower lip light
         g.setColour (Colour (0xff6c6180).withAlpha (0.55f)); g.fillRoundedRectangle (sl.expanded (0.6f), 3.2f);                       // cut edge
         ColourGradient in (Colour (0xff050407), sl.getX(), sl.getY(), Colour (0xff3a3344), sl.getX(), sl.getBottom(), false);
@@ -406,7 +406,7 @@ void NatcomContent::paintHeader (Graphics& g)
     }
     // wordmark
     g.setColour (Colour (0xff2c2438));
-    g.setFont (font (30.0f).withExtraKerningFactor (0.12f));
+    g.setFont (caseFont (30.0f).withExtraKerningFactor (0.12f));   // the engraved case lettering (not the screen face)
     g.drawText ("NATCOM", Rectangle<float> (116, 12, 150, 34), Justification::centredLeft, false);
     g.setColour (Colour (0xff2c2438).withAlpha (0.35f)); g.drawText ("NATCOM", Rectangle<float> (116.7f, 12.0f, 150, 34), Justification::centredLeft, false);
     g.setColour (Colour (0xff6c6180)); g.drawLine (257.0f, 16.0f, 257.0f, 42.0f, 1.0f);
@@ -436,6 +436,34 @@ void NatcomContent::paintStatic (Graphics& g)
     const auto& P = pal();
     paintChassis (g);
     paintHeader (g);
+    {   // wear on the plastic case (like the original): hairline scratches, a little grime towards the edges, tiny chips on the rims.
+        // Case areas only (the screen and its bezel are left clean); fixed seed so it never changes between sessions
+        Random rnd (0x5EED);
+        auto onCase = [] (float x, float y) { return y < 50.0f || y > 540.0f || x < 34.0f || x > (float) W - 34.0f; };
+        g.saveState();
+        for (int k = 0; k < 380; ++k)
+        {
+            const float x = rnd.nextFloat() * (float) W, y = rnd.nextFloat() * (float) H;
+            if (! onCase (x, y)) continue;
+            const float len = 3.0f + 14.0f * rnd.nextFloat() * rnd.nextFloat(), ang = (rnd.nextFloat() - 0.5f) * 2.6f;
+            const float dx = std::cos (ang) * len, dy = std::sin (ang) * len;
+            g.setColour (Colour (0xff3b3249).withAlpha (0.10f + 0.16f * rnd.nextFloat())); g.drawLine (x, y, x + dx, y + dy, 0.5f);
+            g.setColour (Colours::white.withAlpha (0.10f + 0.10f * rnd.nextFloat())); g.drawLine (x, y + 0.6f, x + dx, y + dy + 0.6f, 0.4f);
+        }
+        for (int k = 0; k < 90; ++k)
+        {   // chips on the rims: tiny lighter flecks along the case edges
+            const bool horiz = rnd.nextBool(); float x, y;
+            if (horiz) { x = 20.0f + rnd.nextFloat() * ((float) W - 40.0f); y = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) H - 6.0f + rnd.nextFloat() * 3.0f; }
+            else { y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); x = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) W - 6.0f + rnd.nextFloat() * 3.0f; }
+            g.setColour (Colours::white.withAlpha (0.25f + 0.25f * rnd.nextFloat())); g.fillEllipse (x, y, 1.0f + rnd.nextFloat() * 1.6f, 0.8f + rnd.nextFloat());
+        }
+        // grime: a faint darkening hugging the outer edges and corners
+        ColourGradient gTop (Colour (0xff2c2438).withAlpha (0.10f), 0, 0, Colours::transparentBlack, 0, 12.0f, false);
+        g.setGradientFill (gTop); g.fillRect (0.0f, 0.0f, (float) W, 12.0f);
+        ColourGradient gBot (Colours::transparentBlack, 0, (float) H - 14.0f, Colour (0xff2c2438).withAlpha (0.12f), 0, (float) H, false);
+        g.setGradientFill (gBot); g.fillRect (0.0f, (float) H - 14.0f, (float) W, 14.0f);
+        g.restoreState();
+    }
     // screen glass (the housing and well are drawn in paintChassis)
     g.setColour (col (P.screen)); g.fillRoundedRectangle (44, 66, 912, 455, 5);
     {   // inner shadow at the top-left of the glass and a faint reflection
@@ -990,6 +1018,7 @@ void NatcomContent::paintCodec (Graphics& g)
 //==============================================================================
 void NatcomContent::paintOutput (Graphics& g)
 {
+    if (P (ids::hold)->getValue() > 0.5f) drawText (g, "FREEZE", 706, 436, 10.5f, col (pal().accent));   // FREEZE sets the HOLD LINE loop: lit while HOLD LINE is in
     const auto& pl = pal();
     const Colour dim = col (pl.dim), accent = col (pl.accent), line = col (pl.line), text = col (pl.text);
     auto meter = [&] (float y, float db, const String& label)
@@ -1421,8 +1450,19 @@ void NatcomContent::mouseDown (const MouseEvent& e)
         case Kind::Tab: scopeMode = w->index; break;
         case Kind::Name:
         {
+            // programs named "CATEGORY: NAME" go into one sub-menu per category (DRUMS, VOCALS ... CLASSIC)
             PopupMenu m; const int n = proc.getNumPrograms();
-            for (int i = 0; i < n; ++i) m.addItem (i + 1, proc.getProgramName (i), true, i == proc.getCurrentProgram());
+            StringArray cats; std::vector<PopupMenu> subs;
+            for (int i = 0; i < n; ++i)
+            {
+                const String name = proc.getProgramName (i);
+                if (! name.contains (": ")) { m.addItem (i + 1, name, true, i == proc.getCurrentProgram()); continue; }
+                const String cat = name.upToFirstOccurrenceOf (": ", false, false), item = name.fromFirstOccurrenceOf (": ", false, false);
+                int ci = cats.indexOf (cat); if (ci < 0) { cats.add (cat); subs.emplace_back(); ci = cats.size() - 1; }
+                subs[(size_t) ci].addItem (i + 1, item, true, i == proc.getCurrentProgram());
+            }
+            m.addSeparator();
+            for (int c = 0; c < cats.size(); ++c) m.addSubMenu (cats[c], subs[(size_t) c]);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
             break;
         }

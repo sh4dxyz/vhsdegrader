@@ -125,7 +125,7 @@ struct Params
     int engine = kV32bis; float speed = 14400.0f; bool qamAny = false; int model = 0;
     bool sync = false; int syncDiv = 3; float chance = 0.5f; int action = kActDrop; bool autoRetrain = true, sound = true, retrain = false;
     float hiss = 0, impulse = 0, echo = 0, echoCxl = 1.0f, drift = 0, jitter = 0, clockPpm = 0, line = 1.0f, eqAdapt = 1.0f, monitor = 0, weather = 0, wxSpeed = 0.3f;
-    float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
+    float inGainDb = 0, outGainDb = 0; int conceal = kConcAuto; float freeze = 0.66f; int dubs = 1; float tone = 0, width = 1.0f, vapor = 0.0f;
     int codec = kAuto, adpcmBits = 4; bool correction = true; float loCut = 20.0f, hiCut = 20000.0f; bool phone = false; int corrupt = kCorAll;
 };
 
@@ -590,9 +590,7 @@ private:
             if (std::fabs (S.specGainDb) > 0.25f) for (auto& ch : chan) ch.spec.peaking (fs, S.specFreq, 3.0f, S.specGainDb);
             if (tele.stallFlash.load() > 0) tele.stallFlash.store (tele.stallFlash.load() - 1);
         }
-        // freeze: random micro-freezes of the line (independent of the HOLD LINE button)
-        if (p.freeze > 0.001f && !p.hold && S.holdRemain <= 0 && S.rng.uni() < p.freeze * 2.5f * dt)
-        { S.holdRemain = (int) ((0.03f + 0.09f * S.rng.uni()) * fs); S.holdShort = true; S.grainRequest = true; }
+        // (FREEZE only sets the HOLD LINE loop length, like the original; no hidden random freezes)
 
         // symbol rate
         const float baudScale = std::pow (4.0f, p.baud - 0.5f);
@@ -984,7 +982,7 @@ private:
         if (entering || restartHold)
         {
             float len;
-            if (holdOn) len = (S.holdShort ? 0.03f : lerpf (0.30f, 0.045f, clampf (p.freeze, 0.0f, 1.0f))) * fs;
+            if (holdOn) len = (S.holdShort ? 0.03f : 0.03f * std::pow (33.33f, clampf (p.freeze, 0.0f, 1.0f))) * fs;   // FREEZE = loop length, 30 ms .. 1 s
             else len = 0.045f * fs;
             captureGrain (ch, (int) len);
             if (ci == 1 && restartHold) S.grainRequest = false;

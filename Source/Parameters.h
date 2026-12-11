@@ -115,7 +115,7 @@ inline Layout createLayout()
 
     addF (ids::ingain, "In Gain", -24, 24, 0, [] (float v, int) { return juce::String (v, 1) + "DB"; });
     addF (ids::outgain, "Out Gain", -24, 24, 0, [] (float v, int) { return juce::String (v, 1) + "DB"; });
-    addC (ids::conceal, "Conceal", choices::conceal, 0); addF (ids::freeze, "Freeze", 0, 1, 0, pct);
+    addC (ids::conceal, "Conceal", choices::conceal, 0); addF (ids::freeze, "Freeze", 0, 1, 0.66f, [] (float v, int) { return juce::String (juce::roundToInt (30.0f * std::pow (33.33f, v))) + " MS"; });   // HOLD LINE loop length, 30 ms .. 1 s (~300 ms by default)
     l.add (std::make_unique<juce::AudioParameterInt> (pid (ids::dubs), "Dubs", 1, 4, 1));
     addF (ids::tone, "Tone", -1, 1, 0); addF (ids::width, "Width", 0, 2, 1, [] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; });
 

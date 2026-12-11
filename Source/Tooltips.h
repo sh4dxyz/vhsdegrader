@@ -141,7 +141,7 @@ inline Tip tipFor (const juce::String& id, int index)
         static const char* b[4] = { "PICKS THE BEHAVIOUR FOR YOU (EXTRAPOLATE).", "SILENCE DURING A DROPOUT.", "REPEATS THE LAST FRAME DURING A DROPOUT.", "CONTINUES THE LAST FRAME AND FADES IT OUT DURING A DROPOUT." };
         const int i = jlimit (0, 3, index); return Tip { String ("CONCEAL: ") + n[i], String (b[i]) + " (CLICK TO PICK)" };
     }
-    if (id == ids::freeze)      return T ("FREEZE", "RANDOM SHORT FREEZES OF THE LINE. IT ALSO SETS THE LOOP LENGTH OF HOLD LINE.");
+    if (id == ids::freeze)      return T ("FREEZE", "LENGTH OF THE LOOP HOLD LINE REPEATS, FROM 30 MS (BUZZ) TO 1 S (FROZEN PHRASE).");
     if (id == ids::dubs)        return T ("DUBS", "RUNS THE CODEC N TIMES IN A ROW (GENERATION LOSS, LIKE DUBBING A TAPE).");
     if (id == ids::tone)        return T ("TONE", "TILT AROUND 900 HZ: DARKER (LEFT) TO BRIGHTER (RIGHT). FLAT IN THE MIDDLE.");
     if (id == ids::width)       return T ("WIDTH", "STEREO WIDTH. 0% = MONO, 100% = AS IS, 200% = EXTRA WIDE.");
