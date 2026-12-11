@@ -225,7 +225,30 @@ void NatcomContent::paint (Graphics& g)
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.drawImage (bg, getLocalBounds().toFloat());
     paintWidgets (g);
-    paintScope (g);
+    if (crtFrames > 0)
+    {   // CRT wave (seen on the original when a retrain starts): a band sweeps CH1 from top to bottom, shifting the lines sideways with a ghost
+        const Rectangle<int> R (400, 96, 300, 248);
+        Image img (Image::ARGB, R.getWidth() * 2, R.getHeight() * 2, true);
+        {
+            Graphics ig (img);
+            ig.addTransform (AffineTransform::translation ((float) -R.getX(), (float) -R.getY()).scaled (2.0f));
+            ig.setImageResamplingQuality (Graphics::highResamplingQuality);
+            ig.drawImage (bg, Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
+            paintScope (ig); paintScopeOverlay (ig);
+        }
+        const float prog = 1.0f - (float) crtFrames / 22.0f, bandY = (float) R.getY() - 30.0f + prog * ((float) R.getHeight() + 60.0f);
+        for (int y = 0; y < R.getHeight(); y += 2)
+        {
+            const float yy = (float) (R.getY() + y), d = (yy - bandY) / 18.0f, env = std::exp (-d * d);
+            const int off = roundToInt (env * 7.0f * std::sin (yy * 0.55f + (float) frame * 1.7f));
+            g.setOpacity (1.0f);
+            g.drawImage (img, R.getX() + off, (int) yy, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4);
+            if (env > 0.15f) { g.setOpacity (0.35f * env); g.drawImage (img, R.getX() + off + 4, (int) yy + 2, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4); }
+        }
+        g.setOpacity (1.0f);
+        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect ((float) R.getX(), bandY - 2.0f, (float) R.getWidth(), 3.0f);   // bright scan line
+    }
+    else { paintScope (g); paintScopeOverlay (g); }
     paintModem (g);
     paintCodec (g);
     paintOutput (g);
@@ -338,7 +361,17 @@ void NatcomContent::paintHeader (Graphics& g)
 {
     const auto& P = pal();
     // logo bars
-    for (int i = 0; i < 6; ++i) { g.setColour (Colour (0xff2c2438)); g.fillRoundedRectangle (44.0f + (float) i * 10.5f, 16.0f, 5.5f, 27.0f, 1.5f); }
+    for (int i = 0; i < 6; ++i)
+    {   // vent slots cut into the case (like the original): dark deep interior, shadowed upper wall, light catching the lower lip
+        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 15.0f, 6.0f, 29.0f);
+        g.setColour (Colours::white.withAlpha (0.65f)); g.fillRoundedRectangle (sl.translated (0.0f, 1.2f).expanded (0.6f), 3.2f);   // lower lip light
+        g.setColour (Colour (0xff6c6180).withAlpha (0.55f)); g.fillRoundedRectangle (sl.expanded (0.6f), 3.2f);                       // cut edge
+        ColourGradient in (Colour (0xff050407), sl.getX(), sl.getY(), Colour (0xff3a3344), sl.getX(), sl.getBottom(), false);
+        in.addColour (0.55, Colour (0xff120f16));
+        g.setGradientFill (in); g.fillRoundedRectangle (sl, 3.0f);
+        ColourGradient wall (Colours::black.withAlpha (0.8f), sl.getX(), sl.getY(), Colours::transparentBlack, sl.getX(), sl.getY() + 7.0f, false);
+        g.setGradientFill (wall); g.fillRoundedRectangle (sl, 3.0f);                                                                    // upper wall in shadow
+    }
     // wordmark
     g.setColour (Colour (0xff2c2438));
     g.setFont (font (30.0f).withExtraKerningFactor (0.12f));
@@ -413,7 +446,8 @@ void NatcomContent::paintStatic (Graphics& g)
     // connection scale labels
     drawText (g, "LOST", 708, 628, 11.0f, ink); drawText (g, "CLEAN", 858, 628, 11.0f, ink, Justification::centredRight, 60.0f);
     for (int x : { 365, 450 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
-    for (int x : { 190, 678 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
+    // the CONSTELLATION / CONNECTION divider sits clear of the ORDER "64" label
+    for (int x : { 190, 692 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
     for (int x : { 872 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
 }
 
@@ -600,6 +634,24 @@ void NatcomContent::paintWidgets (Graphics& g)
 }
 
 //==============================================================================
+// Like the original: a filled tag over the CH1 view while bypassed ("BYPASS", view dimmed) or during a retrain ("RETRAIN")
+void NatcomContent::paintScopeOverlay (Graphics& g)
+{
+    const auto& pl = pal();
+    // BYPASS tag only on I/Q (on the original the other views simply freeze while bypassed); RETRAIN tag on every view
+    const bool byp = P (ids::bypass)->getValue() > 0.5f && scopeMode == 0, rt = proc.engine.tele.state.load() == natcom::kRetrain;
+    if (! byp && ! rt) return;
+    const Rectangle<float> area = scopeMode == 2 ? Rectangle<float> (407, 140, 280, 196) : Rectangle<float> (407, 140, 160, 176);
+    if (byp) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillRect (area.reduced (1.0f)); }
+    const String t = byp ? "BYPASS" : "RETRAIN";
+    const float cy = scopeMode == 2 ? 190.0f : (byp ? area.getCentreY() - 16.0f : area.getY() + 50.0f);
+    const float tw = font (15.0f).getStringWidthFloat (t) + 14.0f;
+    const Rectangle<float> tag (area.getCentreX() - tw * 0.5f, cy - 10.0f, tw, 20.0f);
+    g.setColour (col (pl.accent)); g.fillRect (tag);
+    drawText (g, t, tag.getCentreX(), tag.getCentreY() + 1.0f, 15.0f, col (pl.screen), Justification::centred, tw);
+}
+
+//==============================================================================
 void NatcomContent::paintScope (Graphics& g)
 {
     const auto& pl = pal();
@@ -730,10 +782,21 @@ void NatcomContent::paintModem (Graphics& g)
     const int state = tele.state.load();
     const float snr = tele.snr.load();
     const float connV = realOf (P (ids::connection));
-    String q = P (ids::bypass)->getValue() > 0.5f ? "BYPASS" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "RETRAINING"
+    String q = P (ids::bypass)->getValue() > 0.5f ? "BYPASS" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "TRAINING"
              : (connV >= 0.97f ? "CLEAN" : (snr < 12.0f ? "LOSING CARRIER" : (snr < 22.0f ? "BAD LINE" : (snr < 32.0f ? "DEGRADED" : "GOOD"))));
     { const float tw = font (12.0f).getStringWidthFloat (q) + 12.0f; g.setColour (col (pl.panel)); g.fillRect (384.0f - tw, 303.0f, tw, 9.0f); }
     drawText (g, q, 380, 312, 12.0f, (state != natcom::kOnline || snr < 22.0f) ? warn : accent, Justification::centredRight, 140.0f);
+
+    if (state == natcom::kRetrain)
+    {   // like the original: the RETRAIN key becomes a small red progress box "RETRAIN.. nn%"
+        const Rectangle<float> rb (297, 322, 88, 20); const Colour red (0xffe0364d);
+        const float prog = jlimit (0.0f, 1.0f, tele.retrainProgress.load());
+        g.setColour (col (pl.panel)); g.fillRect (rb.expanded (1.0f));
+        g.setColour (red); g.drawRect (rb, 1.0f);
+        drawText (g, "RETRAIN..", rb.getX() + 5.0f, rb.getY() + 7.5f, 9.0f, text.withAlpha (0.8f), Justification::centredLeft, 60.0f);
+        drawText (g, String (roundToInt (prog * 100.0f)) + "%", rb.getRight() - 5.0f, rb.getY() + 7.5f, 9.0f, text.withAlpha (0.8f), Justification::centredRight, 30.0f);
+        for (int k = 0; k < 13; ++k) { g.setColour ((float) k / 13.0f < prog ? text.withAlpha (0.85f) : col (pl.line).withAlpha (0.5f)); g.fillRect (rb.getX() + 5.0f + (float) k * 6.0f, rb.getY() + 14.0f, 4.0f, 1.6f); }
+    }
 
     // LEDs
     const char* names[] = { "HS", "AA", "CD", "OH", "RD", "SD", "TR", "EC", "MR" };
@@ -935,6 +998,10 @@ void NatcomContent::paintKnob (Graphics& g, const Widget& w)
     const int key = (int) std::lround (rad * 10.0f);
     auto it = cache.find (key);
     if (it == cache.end()) it = cache.emplace (key, makeKnobBody (rad)).first;
+    {   // soft shadow cast down onto the plate (like the original)
+        ColourGradient sh (Colours::black.withAlpha (0.42f), c.x, c.y + 9.0f, Colours::transparentBlack, c.x, c.y + 9.0f + rad + 12.0f, true);
+        g.setGradientFill (sh); g.fillEllipse (c.x - rad - 12.0f, c.y + 9.0f - rad - 12.0f, (rad + 12.0f) * 2.0f, (rad + 12.0f) * 2.0f);
+    }
     const float pad = 8.0f;
     g.drawImage (it->second, Rectangle<float> (c.x - rad - pad, c.y - rad - pad, (rad + pad) * 2.0f, (rad + pad) * 2.0f));
     // pointer (engraved dark line with a light edge)
@@ -977,29 +1044,29 @@ void NatcomContent::paintHardware (Graphics& g)
         {
             const bool on = w.prm->getValue() > 0.5f;
             const auto r = w.r;
-            // no pit around the key: just a thin dark housing edge and a contact shadow on the plate, so a released key clearly stands proud
-            if (!on) { g.setColour (Colours::black.withAlpha (0.30f)); g.fillRoundedRectangle (r.translated (0.0f, 8.5f).expanded (0.5f, 0.0f), 7.0f); }
-            g.setColour (Colours::black.withAlpha (on ? 0.55f : 0.35f)); g.fillRoundedRectangle (r.translated (0.0f, on ? 2.0f : 4.0f).expanded (1.5f), 7.0f);
-            // the key: side wall (thickness) + top face; pressed keys sink
-            // released = standing proud (thick visible wall, top raised); pressed = sunk flush into the well
-            const float depth = on ? 0.8f : 7.0f;
-            const Rectangle<float> top = r.translated (0.0f, on ? 3.5f : -3.5f).reduced (1.0f, 0.0f);
-            const Rectangle<float> wall = top.translated (0.0f, depth);
-            
-            ColourGradient wallG (Colour (0xff8f879d), wall.getX(), wall.getY(), Colour (0xff5d556f), wall.getX(), wall.getBottom(), false);
-            g.setGradientFill (wallG); g.fillRoundedRectangle (wall, 6.0f);
-            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (wall, 6.0f, 1.0f);
-            ColourGradient topG (on ? Colour (0xffdad5e0) : Colour (0xfff4f1f6), top.getX(), top.getY(), on ? Colour (0xffb7b0c4) : Colour (0xffc9c2d3), top.getX(), top.getBottom(), false);
-            g.setGradientFill (topG); g.fillRoundedRectangle (top, 6.0f);
-            // keycap dish: soft concave centre and rim light
-            ColourGradient dish (Colours::white.withAlpha (0.20f), top.getCentreX() - 6.0f, top.getY() + 6.0f, Colours::black.withAlpha (0.10f), top.getCentreX() + 8.0f, top.getBottom(), true);
-            g.setGradientFill (dish); g.fillRoundedRectangle (top.reduced (4.0f), 4.0f);
-            bevelStroke (g, top.reduced (0.8f), 5.5f, 1.6f, 0.9f, 0.35f);
-            g.setColour (Colour (0xff2a2434)); g.drawRoundedRectangle (top, 6.0f, 1.0f);
-            // LED
+            // like the original: a flat, light square key set in a black frame, with a soft diffuse shadow falling below it
+            const Rectangle<float> frameR = r.expanded (3.0f);
+            { Path fp; fp.addRoundedRectangle (frameR, 5.0f); softShadow (g, fp, 14.0f, { 0, 9 }, 0.55f); }
+            g.setColour (Colour (0xff141117)); g.fillRoundedRectangle (frameR, 5.0f);
+            g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (frameR.translated (0.0f, 0.8f), 5.0f, 0.8f);   // plate light on the frame's lower edge
+            const Rectangle<float> top = on ? r.reduced (1.5f).translated (0.0f, 1.0f) : r.reduced (1.0f);
+            ColourGradient face (on ? Colour (0xffdcd8e0) : Colour (0xfff2f0f4), top.getX(), top.getY(), on ? Colour (0xffbfbac6) : Colour (0xffcfcbd4), top.getX(), top.getBottom(), false);
+            g.setGradientFill (face); g.fillRoundedRectangle (top, 3.0f);
+            if (! on)
+            {   // released: slight lower lip (key thickness) and a crisp top highlight
+                g.setColour (Colour (0xffa29cab)); g.fillRoundedRectangle (top.withTrimmedTop (top.getHeight() - 3.0f), 2.5f);
+                g.setColour (Colours::white.withAlpha (0.85f)); g.drawLine (top.getX() + 3.0f, top.getY() + 0.8f, top.getRight() - 3.0f, top.getY() + 0.8f, 1.0f);
+            }
+            else
+            {   // pressed: sunk into the frame, shadow along the top edge
+                ColourGradient in (Colours::black.withAlpha (0.28f), top.getX(), top.getY(), Colours::transparentBlack, top.getX(), top.getY() + 5.0f, false);
+                g.setGradientFill (in); g.fillRoundedRectangle (top, 3.0f);
+            }
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (top, 3.0f, 0.8f);
+            // LED (small square, top right)
             const auto led = Rectangle<float> (top.getRight() - 11.0f, top.getY() + 5.0f, 6.0f, 6.0f);
-            g.setColour (on ? col (pl.accent) : Colour (0xff3b3249)); g.fillRect (led);
-            if (on) { g.setColour (col (pl.accent).withAlpha (0.4f)); g.fillRect (led.expanded (2.5f)); }
+            if (on) { g.setColour (col (pl.accent).withAlpha (0.35f)); g.fillRect (led.expanded (2.5f)); }
+            g.setColour (on ? col (pl.accent).brighter (0.2f) : Colour (0xff2b2630)); g.fillRect (led);
             g.setColour (Colours::black.withAlpha (0.55f)); g.drawRect (led, 0.8f);
             // legend
             if (w.label.contains ("\n"))
@@ -1019,14 +1086,26 @@ void NatcomContent::paintHardware (Graphics& g)
         }
         else if (w.kind == Kind::Fader)
         {
-            // LED ladder
+            // LED ladder, like the original: a black rounded bezel holding 10 square pastel lamps (2 red, 3 amber, 5 green) with a soft glow when lit
             const float v = w.prm->getValue();
-            const Colour segc[] = { Colour (0xfff25f5c), Colour (0xfff25f5c), Colour (0xfff2a65a), Colour (0xfff2a65a), Colour (0xfff2dc5a), Colour (0xff9be36b), Colour (0xff4d6a58), Colour (0xff4d6a58), Colour (0xff4d6a58), Colour (0xff4d6a58) };
+            const Colour segc[] = { Colour (0xfff4a8a4), Colour (0xfff4a8a4), Colour (0xfff5cba0), Colour (0xfff5cba0), Colour (0xfff5cba0),
+                                    Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc) };
+            const Rectangle<float> bez (706.0f, 566.0f, 146.0f, 21.0f);
+            softShadow (g, [&] { Path p; p.addRoundedRectangle (bez, 6.0f); return p; }(), 5.0f, { 0, 2 }, 0.30f);
+            g.setColour (Colour (0xff0d0b10)); g.fillRoundedRectangle (bez, 6.0f);
+            g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bez.translated (0.0f, 0.8f), 6.0f, 0.8f);   // lower rim catching light
             for (int i = 0; i < 10; ++i)
             {
                 const bool lit = v >= ((float) i + 0.5f) / 10.0f;
-                g.setColour (lit ? segc[i] : Colour (0xff3b3249)); g.fillRect (710.0f + (float) i * 14.2f, 569.0f, 12.0f, 15.0f);
-                g.setColour (Colour (0xff1d1728)); g.drawRect (710.0f + (float) i * 14.2f, 569.0f, 12.0f, 15.0f, 0.8f);
+                const Rectangle<float> cell (709.5f + (float) i * 14.0f, 569.5f, 12.0f, 14.0f);
+                if (lit)
+                {
+                    g.setColour (segc[i].withAlpha (0.35f)); g.fillRoundedRectangle (cell.expanded (1.2f), 2.0f);   // glow
+                    ColourGradient lamp (segc[i].brighter (0.15f), cell.getCentreX(), cell.getY(), segc[i].darker (0.08f), cell.getCentreX(), cell.getBottom(), false);
+                    g.setGradientFill (lamp); g.fillRoundedRectangle (cell, 1.5f);
+                    g.setColour (Colours::white.withAlpha (0.25f)); g.fillRoundedRectangle (cell.withHeight (3.0f).reduced (1.5f, 0.0f).translated (0.0f, 1.2f), 1.0f);
+                }
+                else { g.setColour (segc[i].withMultipliedBrightness (0.22f).withMultipliedSaturation (0.8f)); g.fillRoundedRectangle (cell, 1.5f); }
             }
             // track + cap
             g.setColour (Colour (0xff231c30)); g.fillRoundedRectangle (710.0f, 594.0f, 142.0f, 7.0f, 3.0f);
@@ -1367,7 +1446,7 @@ void NatcomContent::timerCallback()
     if (state != lastState)
     {
         if (state == natcom::kLost) logLine ("NO CARRIER");
-        else if (state == natcom::kRetrain) { logLine ("ATO RETRAIN"); logLine ("RETRAIN REQUESTED"); logLine ("TRAINING|0"); }
+        else if (state == natcom::kRetrain) { logLine ("ATO RETRAIN"); logLine ("RETRAIN REQUESTED"); logLine ("TRAINING|0"); crtFrames = 22; }
         else { pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0; }
         lastState = state;
     }
@@ -1401,7 +1480,7 @@ void NatcomContent::timerCallback()
     // terrain rows come from the engine's 48-band spectrum
     // a new row every 2 frames (15 rows/s); each row keeps its own id so its dots travel with it as it recedes.
     // Level scale follows the music: the loudest band of the last seconds sits near the top, 60 dB of range below it
-    if (scopeMode == 2 && frame % 2 == 0)
+    if (scopeMode == 2 && frame % 2 == 0 && P (ids::bypass)->getValue() < 0.5f)   // frozen while bypassed, like the original
     {
         std::array<float, 48> db {}; float mx = -120.0f;
         for (int b = 0; b < 48; ++b) { db[(size_t) b] = 20.0f * std::log10 (tele.spec[b] + 1.0e-7f); mx = jmax (mx, db[(size_t) b]); }
@@ -1411,6 +1490,7 @@ void NatcomContent::timerCallback()
         terrain.push_back (row); terrainId.push_back (terrainSerial++);
         while (terrain.size() > 24) { terrain.erase (terrain.begin()); terrainId.erase (terrainId.begin()); }
     }
+    if (crtFrames > 0) --crtFrames;
     repaint();
 }
 

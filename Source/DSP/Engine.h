@@ -270,7 +270,7 @@ public:
         for (auto& ch : chan) { ch.modemHost.lpI.lowpass (fs, 3500.0f, 0.6f); ch.modemHost.lpQ.lowpass (fs, 3500.0f, 0.6f); }
         for (int b = 0; b < Telemetry::kSpec; ++b) { specBp[b].bandpass (fs, 100.0f * std::pow (60.0f, (float) b / 47.0f), 7.0f); specEnv[b] = 0.0f; }
         shared.rng = Rng (0xC0FFEEu);
-        hsHp1.highpass (fs, 300.0f); hsHp2.highpass (fs, 300.0f); hsLp1.lowpass (fs, 3400.0f); hsLp2.lowpass (fs, 3400.0f);
+        hsHp1.highpass (fs, 300.0f); hsHp2.highpass (fs, 300.0f); hsLp1.lowpass (fs, 3400.0f); hsLp2.lowpass (fs, 3400.0f); hsLpW1.lowpass (fs, 6000.0f); hsLpW2.lowpass (fs, 6000.0f);
         cachedEngine = -1; cachedCodec = -1; cachedFc = -1; cachedBand = -1;
         smoothIn = smoothOut = smoothMix = 1.0f; smoothBypass = 0.0f;
         reset();
@@ -698,7 +698,12 @@ private:
         S.state = (S.lostRemain > 0) ? kLost : (S.retrainRemain > 0 ? kRetrain : kOnline);
         tele.state.store (S.state);
         tele.retrainProgress.store (S.state == kRetrain ? 1.0f - (float) S.retrainRemain / (float) std::max (1, S.retrainTotal) : (S.state == kOnline ? 1.0f : 0.0f));
-        tele.snr.store (tele.snr.load() + 0.2f * (measuredSnr - tele.snr.load()));
+        if (S.state == kRetrain)
+        {   // like the original during training: SNR collapses (about -2 dB) and climbs back as the equaliser converges, EVM ~10 %
+            const float pr = 1.0f - (float) S.retrainRemain / (float) std::max (1, S.retrainTotal);
+            tele.snr.store (-2.0f + 9.0f * pr); tele.evm.store (0.11f - 0.01f * pr);
+        }
+        else tele.snr.store (tele.snr.load() + 0.2f * (measuredSnr - tele.snr.load()));
         tele.baud.store (S.baudHz); tele.modOrder.store (p.order);
 
         // measured BER/EVM telemetry
@@ -744,7 +749,7 @@ private:
     {
         Shared& S = shared;
         const float speedFactor = 0.75f + 0.5f * clampf (p.speed / 56000.0f, 0.0f, 1.0f);
-        const float secs = clampf (1.1f * speedFactor / clampf (p.eqAdapt, 0.25f, 4.0f), 0.25f, 4.0f);
+        const float secs = clampf (0.97f * speedFactor / clampf (p.eqAdapt, 0.25f, 4.0f), 0.3f, 4.0f);   // the original's retrain lasts ~0.85 s
         S.retrainTotal = std::max (1, (int) (secs * fs)); S.retrainRemain = S.retrainTotal; S.lostRemain = 0; echoConv = 0.0f;
         tele.retrains.store (tele.retrains.load() + 1);
         tele.onlineSeconds.store (0); onlineAccum = 0;
@@ -784,64 +789,31 @@ private:
     //--------------------------------------------------------------------------
     float handshakeSample (const Params& p)
     {
-        // Retrain sequence, in the order of ITU-T V.8 / V.34:
-        //  ANSam (2100 Hz, 15 Hz AM, 180 deg phase reversal every 450 ms) -> CM/JM menus (V.21 FSK 980/1180 and 1650/1850 Hz, 300 bit/s)
-        //  -> INFO (DPSK 600 bit/s on 1200 / 2400 Hz) -> ping tones (1200 / 2400 Hz) -> line probe (21 tones, 150 Hz apart, 150..3750 Hz,
-        //  900/1200/1800/2400 Hz omitted) -> training (scrambled data = band-limited noise) -> final training
+        // Retrain sound measured on the original (screen recording of a manual RETRAIN): about 0.85 s in all
+        //  - 0.17 s line probe: a 600 Hz tone with odd harmonics (600 / 1800 / 3000 / 4200 / 5400 Hz at 0 / -13 / -6 / -21 / -29 dB), ~ -24 dBFS
+        //  - then training (scrambled data = band-limited noise): 300..6000 Hz at ~ -26 dBFS for 0.1 s, then 300..3400 Hz at ~ -30 dBFS
         Shared& S = shared;
         if (S.state != kRetrain || !p.sound) return 0.0f;
-        const float u = 1.0f - (float) S.retrainRemain / (float) S.retrainTotal;
-        const float tsec = u * (float) S.retrainTotal / fs;
-        const float dt = 1.0f / fs;
-        auto hashBit = [] (int k) { return (int) (((uint32_t) k * 2654435761u) >> 15) & 1; };
+        const float tsec = (float) (S.retrainTotal - S.retrainRemain) / fs, total = (float) S.retrainTotal / fs;
         float s = 0.0f;
-        if (u < 0.10f)                       // ANSam
+        if (tsec < 0.17f)
         {
-            S.hsPhase += kTwoPi * 2100.0f * dt;
-            const float flip = (((int) (tsec / 0.45f)) & 1) ? -1.0f : 1.0f;
-            s = flip * std::sin (S.hsPhase) * (0.8f + 0.2f * std::sin (kTwoPi * 15.0f * tsec)) * 0.6f;
+            S.hsPhase += kTwoPi * 600.0f / fs; if (S.hsPhase > kTwoPi) S.hsPhase -= kTwoPi;
+            const float ph = S.hsPhase, ramp = std::min (1.0f, std::min (tsec, 0.17f - tsec) / 0.005f);
+            s = 0.089f * ramp * (std::sin (ph) + 0.22f * std::sin (3.0f * ph) + 0.5f * std::sin (5.0f * ph) + 0.09f * std::sin (7.0f * ph) + 0.035f * std::sin (9.0f * ph));
         }
-        else if (u < 0.30f)                  // CM (caller) then JM (answerer): FSK 300 baud
+        else
         {
-            const bool answerer = u >= 0.20f;
-            const int bit = hashBit ((int) (tsec * 300.0f));
-            const float f = answerer ? (bit ? 1850.0f : 1650.0f) : (bit ? 1180.0f : 980.0f);
-            S.hsPhase += kTwoPi * f * dt;
-            s = std::sin (S.hsPhase) * 0.45f;
+            const float n = hsHp2.tick (hsHp1.tick (S.rng.gauss()));
+            const float tt = tsec - 0.17f, fade = std::min (1.0f, (total - tsec) / 0.03f);
+            const float wide = hsLpW2.tick (hsLpW1.tick (n)), narrow = hsLp2.tick (hsLp1.tick (n));
+            const float x = tt < 0.1f ? 0.10f * wide : 0.083f * narrow;
+            s = x * std::max (0.0f, fade);
         }
-        else if (u < 0.38f)                  // INFO: DPSK 600 bit/s, caller on 1200 Hz then answerer on 2400 Hz
-        {
-            const bool answerer = u >= 0.34f;
-            S.hsPhase += kTwoPi * (answerer ? 2400.0f : 1200.0f) * dt;
-            const int k = (int) (tsec * 600.0f);
-            if (k != hsLastDpsk) { hsLastDpsk = k; S.hsDpsk += hashBit (k * 7 + 3) ? kPi * 0.5f : kPi * 1.5f; }
-            s = std::sin (S.hsPhase + S.hsDpsk) * 0.4f;
-        }
-        else if (u < 0.42f)                  // ping tones
-        {
-            S.hsPhase += kTwoPi * (u < 0.40f ? 1200.0f : 2400.0f) * dt;
-            s = std::sin (S.hsPhase) * 0.5f;
-        }
-        else if (u < 0.58f)                  // line probe: 21 tones
-        {
-            S.hsPhase += kTwoPi * 150.0f * dt;
-            const float env = std::min (1.0f, (u - 0.42f) / 0.02f) * std::min (1.0f, (0.58f - u) / 0.02f);
-            float acc = 0.0f;
-            for (int k = 1; k <= 25; ++k) { const int f = k * 150; if (f == 900 || f == 1200 || f == 1800 || f == 2400) continue; acc += std::sin (S.hsPhase * (float) k); }
-            s = acc * (0.5f / 21.0f) * 2.6f * env;
-        }
-        else                                 // training (scrambled data = flat, noise-like spectrum), then a shorter final training
-        {
-            float n = S.rng.gauss();
-            n = hsHp2.tick (hsHp1.tick (n)); n = hsLp2.tick (hsLp1.tick (n));
-            const float fade = u > 0.94f ? std::max (0.0f, (1.0f - u) / 0.06f) : 1.0f;
-            s = n * 0.5f * fade;
-        }
-        if (S.hsPhase > 1.0e5f) S.hsPhase -= 1.0e5f;
-        return s * 0.32f;
+        return s;
     }
     int hsLastDpsk = -1;
-    Biquad hsHp1, hsHp2, hsLp1, hsLp2;
+    Biquad hsHp1, hsHp2, hsLp1, hsLp2, hsLpW1, hsLpW2;
 
     //--------------------------------------------------------------------------
     float processChannel (Channel& ch, int ci, float x, const Params& p, float hs, float& dryOut)
@@ -1074,7 +1046,7 @@ private:
             {
                 const float evm = std::sqrt (m.evmErr / std::max (m.evmRef, 1.0e-4f));
                 measuredSnr = clampf (-20.0f * std::log10 (std::max (evm, 1.0e-4f)), 0.0f, 60.0f);
-                tele.evm.store (evm);
+                if (S.state != kRetrain) tele.evm.store (evm);
                 const int w = tele.constW.load (std::memory_order_relaxed);
                 tele.constI[w] = clampf (outI, -1.3f, 1.3f); tele.constQ[w] = clampf (outQ, -1.3f, 1.3f);
                 tele.constW.store ((w + 1) % Telemetry::kConst, std::memory_order_relaxed);

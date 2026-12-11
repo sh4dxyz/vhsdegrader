@@ -67,6 +67,7 @@ private:
     void paintPanelFrame (juce::Graphics&, juce::Rectangle<float>, const juce::String& title);
     void paintWidgets (juce::Graphics&);
     void paintScope (juce::Graphics&);
+    void paintScopeOverlay (juce::Graphics&);   // BYPASS / RETRAIN tags over the CH1 views
     void paintModem (juce::Graphics&);
     void paintCodec (juce::Graphics&);
     void paintOutput (juce::Graphics&);
@@ -104,7 +105,7 @@ private:
     float inShown = -90, outShown = -90;
     std::vector<std::array<float, 48>> terrain; std::vector<uint32_t> terrainId; uint32_t terrainSerial = 0; float terrainTopDb = -30.0f;
     std::array<float, 48> spectrumNow {};
-    int lastWaveW = 0, frame = 0;
+    int lastWaveW = 0, frame = 0, crtFrames = 0;   // crtFrames: CRT wave sweeping CH1 at the start of a retrain
     const Widget* hoverW = nullptr; juce::Point<float> hoverPos; int hoverFrames = 0;
     bool lastBypass = false, lastHold = false, lastDrop = false; juce::String lastCodecLine, pendingAfter;
     std::vector<float> hSnr, hBer, hLoss;
