@@ -710,7 +710,7 @@ void NatcomContent::paintScope (Graphics& g)
     drawText (g, "MKR1 SNR", x, 182, 10.5f, dim);
     drawText (g, String (snr, 1), x, 199, 28.0f, text, Justification::centredLeft, 80.0f); drawText (g, "DB", x + 72, 204, 10.5f, accent);
     drawText (g, "BER", x, 220, 10.5f, dim);
-    String bs = ber < 1.0e-9f ? String ("0.0E0") : String::formatted ("%.1fE%d", ber / std::pow (10.0, std::floor (std::log10 (ber))), (int) std::floor (std::log10 (ber)));
+    String bs = ber < 1.0e-7f ? String ("<1E-7") : String::formatted ("%.1fE%d", ber / std::pow (10.0, std::floor (std::log10 (ber))), (int) std::floor (std::log10 (ber)));
     drawText (g, bs.replace ("E-", "E-"), x, 237, 28.0f, text, Justification::centredLeft, 112.0f);
     drawText (g, "EVM", x, 254, 10.5f, dim);
     drawText (g, String (evm * 100.0f, 1), x, 271, 28.0f, text, Justification::centredLeft, 80.0f); drawText (g, "%", x + 62, 276, 10.5f, accent);
@@ -767,7 +767,7 @@ void NatcomContent::paintModem (Graphics& g)
     }
     {   // live line statistics, always the last terminal row: SNR, BER, clock slips and symbol rate
         const float ber = tele.ber.load();
-        String bs = ber < 1.0e-9f ? String ("<1E-9") : "1E-" + String (jlimit (1, 9, (int) std::lround (-std::log10 (ber))));
+        String bs = ber < 1.0e-7f ? String ("<1E-7") : "1E-" + String (jlimit (1, 7, (int) std::lround (-std::log10 (ber))));
         drawText (g, "SNR " + String (tele.snr.load(), 1) + " BER " + bs + " SLIP " + String ((int) tele.slips.load()) + " " + String (roundToInt (tele.baud.load())) + "BD", 59, 364.0f + 4.0f * 15.5f + 3.0f, 11.0f, text.withAlpha (0.8f), Justification::centredLeft, 330.0f);
     }
     // status bar (replaced by the hint of a hovered hardware button, like the original)
@@ -1161,6 +1161,8 @@ void NatcomContent::snapSpeed()
     if (valid.empty()) return;
     const int cur = indexOf (sp); int best = valid[0];
     for (int v : valid) if (std::abs (v - cur) < std::abs (best - cur)) best = v;
+    // like the original: picking a data modem connects at its top speed (BELL103 4800, V.22BIS 2400, V.32BIS 14400, V.34 33600, V.90 53333)
+    if (indexOf (P (ids::engine)) <= natcom::kV90) best = valid.back();
     if (best != cur) setReal (sp, (float) best);
 }
 
@@ -1351,10 +1353,13 @@ void NatcomContent::timerCallback()
     }
     else if (engine != lastEngine || sp != lastSpeed)
     {
-        logLine ("ATDT " + String (natcom::engineInfo (engine).name)); pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0;
+        // like the original: "AT+MS=V34  OK" / "NEGOTIATING..." / "CONNECT 33600/V.34 LAPM" (typed) / "AT+CODEC=..."
+        static const char* ms[natcom::kNumEngines] = { "B103", "V22B", "V32B", "V34", "V90", "FAX", "TAPE", "DISC", "STRM", "CELL", "RADIO", "DIRECT", "QAM" };
+        logLine ("AT+MS=" + String (ms[jlimit (0, natcom::kNumEngines - 1, engine)]) + "  OK"); logLine ("NEGOTIATING...");
+        pendingLine = connectLine; pendingAfter = "AT+CODEC=" + codecName; termTyping = 0;
         lastEngine = engine; lastSpeed = sp; lastCodecLine = codecName;
     }
-    else if (codecName != lastCodecLine) { logLine ("CODEC=" + codecName); lastCodecLine = codecName; }
+    else if (codecName != lastCodecLine) { logLine ("AT+CODEC=" + codecName); lastCodecLine = codecName; }
     if (state == natcom::kRetrain)
         for (int i = (int) term.size() - 1; i >= 0; --i)
             if (term[(size_t) i].startsWith ("TRAINING|")) { term[(size_t) i] = "TRAINING|" + String (roundToInt (tele.retrainProgress.load() * 100.0f)); break; }
