@@ -1606,7 +1606,7 @@ void NatcomContent::timerCallback()
     {
         std::array<float, 48> db {}; float mx = -120.0f;
         for (int b = 0; b < 48; ++b) { db[(size_t) b] = 20.0f * std::log10 (tele.spec[b] + 1.0e-7f); mx = jmax (mx, db[(size_t) b]); }
-        terrainTopDb = mx > terrainTopDb ? terrainTopDb + 0.5f * (mx - terrainTopDb) : jmax (-60.0f, terrainTopDb - 0.15f);
+        terrainTopDb = mx > terrainTopDb ? terrainTopDb + 0.5f * (mx - terrainTopDb) : jmax (-40.0f, terrainTopDb - 0.15f);   // never zooms into the residual hiss of a silence
         std::array<float, 48> row {};
         for (int b = 0; b < 48; ++b) row[(size_t) b] = jlimit (0.0f, 1.0f, (db[(size_t) b] - (terrainTopDb + 2.0f - 60.0f)) / 60.0f);
         terrain.push_back (row); terrainId.push_back (terrainSerial++);

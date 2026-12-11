@@ -1070,8 +1070,10 @@ private:
             const DecisionPoint tx = decide (zi, zq, S.levels, S.psk), rx = decide (ni, nq, S.levels, S.psk);
             ++m.symbols; if (tx.ki != rx.ki || tx.kq != rx.kq) ++m.symErrors;
             const float ei = ni - zi, eq = nq - zq;   // channel noise only (the audio itself is not on the grid)
+            // EVM against the constellation's own power (like a modem measuring its carrier): it depends on the line, not on the music,
+            // so silence or quiet passages do not read as a noisy line
             m.evmErr += 0.02f * ((ei * ei + eq * eq) - m.evmErr);
-            m.evmRef += 0.02f * ((zi * zi + zq * zq) - m.evmRef);
+            m.evmRef = 2.0f * varAxis;
             const float outI = ni * (1.0f - S.snap) + rx.i * S.snap, outQ = nq * (1.0f - S.snap) + rx.q * S.snap;
             m.heldI = (outI - zi) * scale; m.heldQ = (outQ - zq) * scale;   // error vector, held until the next symbol
             if (ci == 0 && host == qamStage)
