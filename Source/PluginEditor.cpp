@@ -952,17 +952,15 @@ void NatcomContent::paintHardware (Graphics& g)
         {
             const bool on = w.prm->getValue() > 0.5f;
             const auto r = w.r;
-            // recessed well in the faceplate: dark gap around the key, light lip below
-            g.setColour (Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (r.expanded (3.5f).translated (0.0f, 1.4f), 8.0f);
-            g.setColour (Colour (0xff0d0a12)); g.fillRoundedRectangle (r.expanded (3.5f), 8.0f);
-            ColourGradient wellG (Colours::black, r.getX(), r.getY() - 4.0f, Colour (0xff2a2434), r.getX(), r.getBottom() + 4.0f, false);
-            g.setGradientFill (wellG); g.fillRoundedRectangle (r.expanded (3.0f), 7.0f);
+            // no pit around the key: just a thin dark housing edge and a contact shadow on the plate, so a released key clearly stands proud
+            if (!on) { g.setColour (Colours::black.withAlpha (0.30f)); g.fillRoundedRectangle (r.translated (0.0f, 8.5f).expanded (0.5f, 0.0f), 7.0f); }
+            g.setColour (Colours::black.withAlpha (on ? 0.55f : 0.35f)); g.fillRoundedRectangle (r.translated (0.0f, on ? 2.0f : 4.0f).expanded (1.5f), 7.0f);
             // the key: side wall (thickness) + top face; pressed keys sink
             // released = standing proud (thick visible wall, top raised); pressed = sunk flush into the well
-            const float depth = on ? 0.8f : 6.0f;
-            const Rectangle<float> top = r.translated (0.0f, on ? 2.5f : -2.5f).reduced (1.0f, 0.0f);
+            const float depth = on ? 0.8f : 7.0f;
+            const Rectangle<float> top = r.translated (0.0f, on ? 3.5f : -3.5f).reduced (1.0f, 0.0f);
             const Rectangle<float> wall = top.translated (0.0f, depth);
-            if (!on) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (wall.translated (0.0f, 2.0f), 6.0f); }   // shadow cast into the well
+            
             ColourGradient wallG (Colour (0xff8f879d), wall.getX(), wall.getY(), Colour (0xff5d556f), wall.getX(), wall.getBottom(), false);
             g.setGradientFill (wallG); g.fillRoundedRectangle (wall, 6.0f);
             g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (wall, 6.0f, 1.0f);
