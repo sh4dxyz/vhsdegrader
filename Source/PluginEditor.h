@@ -106,7 +106,9 @@ private:
     float inShown = -90, outShown = -90;
     std::vector<std::array<float, 48>> terrain; std::vector<uint32_t> terrainId; uint32_t terrainSerial = 0; float terrainTopDb = -30.0f;
     std::array<float, 48> spectrumNow {};
-    int lastWaveW = 0, frame = 0, crtFrames = 0;   // crtFrames: CRT wave sweeping CH1 at the start of a retrain
+    int lastWaveW = 0, frame = 0, crtFrames = 0;
+    // snapshot of WAVE / SEGMENTS taken when BYPASS goes in: the views hold still while bypassed
+    bool frozenViews = false; std::array<float, natcom::Telemetry::kWave> fWave {}; std::array<uint8_t, natcom::Telemetry::kSeg> fSeg {}, fSegLvl {}; int fWaveW = 0, fSegW = 0;   // crtFrames: CRT wave sweeping CH1 at the start of a retrain
     const Widget* hoverW = nullptr; juce::Point<float> hoverPos; int hoverFrames = 0;
     bool lastBypass = false, lastHold = false, lastDrop = false; juce::String lastCodecLine, pendingAfter;
     std::vector<float> hSnr, hBer, hLoss;

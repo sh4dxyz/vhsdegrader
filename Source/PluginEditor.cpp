@@ -740,12 +740,12 @@ void NatcomContent::paintScopeOverlay (Graphics& g)
 {
     const auto& pl = pal();
     // BYPASS tag only on I/Q (on the original the other views simply freeze while bypassed); RETRAIN tag on every view
-    const bool byp = P (ids::bypass)->getValue() > 0.5f && scopeMode == 0, rt = proc.engine.tele.state.load() == natcom::kRetrain;
+    const bool byp = P (ids::bypass)->getValue() > 0.5f && scopeMode != 2, rt = proc.engine.tele.state.load() == natcom::kRetrain;   // TERRAIN just freezes
     if (! byp && ! rt) return;
     const Rectangle<float> area = scopeMode == 2 ? Rectangle<float> (407, 140, 280, 196) : Rectangle<float> (407, 140, 160, 176);
     if (byp) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillRect (area.reduced (1.0f)); }
     const String t = byp ? "BYPASS" : "RETRAIN";
-    const float cy = scopeMode == 2 ? 190.0f : (byp ? area.getCentreY() - 16.0f : area.getY() + 50.0f);
+    const float cy = scopeMode == 2 ? 190.0f : area.getCentreY();   // centred on the view
     const float tw = font (15.0f).getStringWidthFloat (t) + 14.0f;
     const Rectangle<float> tag (area.getCentreX() - tw * 0.5f, cy - 10.0f, tw, 20.0f);
     g.setColour (col (pl.accent)); g.fillRect (tag);
@@ -832,11 +832,12 @@ void NatcomContent::paintScope (Graphics& g)
     else if (scopeMode == 1)
     {
         g.setColour (line.withAlpha (0.6f)); g.drawLine (box.getX(), c.y, box.getRight(), c.y, 0.7f);
-        Path p; const int n = natcom::Telemetry::kWave; const int w = tele.waveW.load();
+        Path p; const int n = natcom::Telemetry::kWave; const int w = frozenViews ? fWaveW : tele.waveW.load();
+        const float* wv = frozenViews ? fWave.data() : tele.wave;
         for (int i = 0; i < 160; ++i)
         {
             const int idx = (w - 1 - (159 - i) * 4 + n * 4) % n;
-            const float y = c.y - jlimit (-1.0f, 1.0f, tele.wave[idx] * 2.2f) * 80.0f;
+            const float y = c.y - jlimit (-1.0f, 1.0f, wv[idx] * 2.2f) * 80.0f;
             if (i == 0) p.startNewSubPath (box.getX() + (float) i, y); else p.lineTo (box.getX() + (float) i, y);
         }
         g.setColour (accent); g.strokePath (p, PathStrokeType (1.3f));
@@ -860,18 +861,19 @@ void NatcomContent::paintScope (Graphics& g)
     }
     else
     {
-        const int n = natcom::Telemetry::kSeg; const int w = tele.segW.load();
+        const int n = natcom::Telemetry::kSeg; const int w = frozenViews ? fSegW : tele.segW.load();
+        const uint8_t* sg = frozenViews ? fSeg.data() : tele.seg; const uint8_t* sl = frozenViews ? fSegLvl.data() : tele.segLvl;
         float mean = 0.0f; int cnt = 0;   // average packet level over the shown window: colours are relative to it, so the view moves with the music
-        for (int i = 0; i < n; ++i) if (tele.seg[i] == 0 && tele.segLvl[i] > 0) { mean += (float) tele.segLvl[i]; ++cnt; }   // empty history ignored
+        for (int i = 0; i < n; ++i) if (sg[i] == 0 && sl[i] > 0) { mean += (float) sl[i]; ++cnt; }   // empty history ignored
         mean = cnt > 0 ? mean / (float) cnt : 128.0f;
         for (int i = 0; i < n; ++i)
         {
-            const int idx = (w + i) % n; const int s = tele.seg[idx];
+            const int idx = (w + i) % n; const int s = sg[idx];
             const int row = i / 16, colIdx = i % 16;
             const Rectangle<float> r (box.getX() + 6.0f + (float) colIdx * 9.4f, box.getY() + 10.0f + (float) row * 26.0f, 8.0f, 22.0f);
-            if (s == 0 && tele.segLvl[idx] > 0)
+            if (s == 0 && sl[idx] > 0)
             {   // quieter than usual -> secondary colour, usual -> accent, louder (hits, transients) -> towards white with a glow
-                const float relDb = ((float) tele.segLvl[idx] - mean) * (60.0f / 255.0f);
+                const float relDb = ((float) sl[idx] - mean) * (60.0f / 255.0f);
                 const float t = jlimit (0.0f, 1.0f, (relDb + 8.0f) / 10.0f), hot = jlimit (0.0f, 1.0f, (relDb - 2.0f) / 6.0f);
                 const Colour cc = col (pl.accent2).withAlpha (0.45f).interpolatedWith (accent, t).interpolatedWith (Colours::white, hot * 0.8f);
                 if (hot > 0.05f) { g.setColour (accent.withAlpha (0.35f * hot)); g.fillRect (r.expanded (1.5f)); }
@@ -911,10 +913,11 @@ void NatcomContent::paintModem (Graphics& g)
     const int state = tele.state.load();
     const float snr = tele.snr.load();
     const float connV = realOf (P (ids::connection));
-    String q = P (ids::bypass)->getValue() > 0.5f ? "BYPASS" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "TRAINING"
+    const bool bypassedM = P (ids::bypass)->getValue() > 0.5f;   // bypassed = the signal passes clean
+    String q = bypassedM ? "CLEAN" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "TRAINING"
              : (connV >= 0.97f ? "CLEAN" : (snr < 12.0f ? "LOSING CARRIER" : (snr < 22.0f ? "BAD LINE" : (snr < 32.0f ? "DEGRADED" : "GOOD"))));
     { const float tw = font (12.0f).getStringWidthFloat (q) + 12.0f; g.setColour (col (pl.panel)); g.fillRect (384.0f - tw, 303.0f, tw, 9.0f); }
-    drawText (g, q, 380, 312, 12.0f, (state != natcom::kOnline || snr < 22.0f) ? warn : accent, Justification::centredRight, 140.0f);
+    drawText (g, q, 380, 312, 12.0f, (! bypassedM && (state != natcom::kOnline || snr < 22.0f)) ? warn : accent, Justification::centredRight, 140.0f);
 
     if (state == natcom::kRetrain)
     {   // like the original: the RETRAIN key becomes a small red progress box "RETRAIN.. nn%"
@@ -1299,7 +1302,7 @@ void NatcomContent::paintTerrainPanel (Graphics& g)
     // terrain: a waterfall in perspective. Rows arrive at the front and recede continuously towards the back (sub-row motion between two
     // updates); every row keeps its own dot pattern. Colour follows the level: loud crests in the accent colour, middle orange, quiet red.
     const int rows = (int) terrain.size();
-    const float sub = (float) (frame % 2) * 0.5f;     // progress towards the next row (rows arrive every 2 frames)
+    const float sub = frozenViews ? 0.0f : (float) (frame % 2) * 0.5f;     // progress towards the next row (rows arrive every 2 frames); still while bypassed
     auto hash01 = [] (uint32_t v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return (float) (v & 0xffffff) / 16777216.0f; };
     const Colour cLoud = accent, cMid = warn, cLow (0xffe0364d);
     auto levelColour = [&] (float v) { return v > 0.5f ? cMid.interpolatedWith (cLoud, jlimit (0.0f, 1.0f, (v - 0.5f) / 0.35f)) : cLow.interpolatedWith (cMid, jlimit (0.0f, 1.0f, (v - 0.15f) / 0.35f)); };
@@ -1631,8 +1634,18 @@ void NatcomContent::timerCallback()
         if (termTyping >= pendingLine.length()) { logLine (pendingLine); pendingLine = {}; if (pendingAfter.isNotEmpty()) { logLine (pendingAfter); pendingAfter = {}; } }
     }
 
+    {   // BYPASS freezes WAVE / SEGMENTS / TERRAIN / LINE STREAM (like the original)
+        const bool bp = P (ids::bypass)->getValue() > 0.5f;
+        if (bp && ! frozenViews)
+        {
+            for (int i = 0; i < natcom::Telemetry::kWave; ++i) fWave[(size_t) i] = tele.wave[i];
+            for (int i = 0; i < natcom::Telemetry::kSeg; ++i) { fSeg[(size_t) i] = tele.seg[i]; fSegLvl[(size_t) i] = tele.segLvl[i]; }
+            fWaveW = tele.waveW.load(); fSegW = tele.segW.load();
+        }
+        frozenViews = bp;
+    }
     // line histories for the TERRAIN view
-    if (frame % 3 == 0)
+    if (frame % 3 == 0 && ! frozenViews)
     {
         const float snr = tele.snr.load(), ber = tele.ber.load();
         hSnr.push_back (jlimit (0.0f, 1.0f, snr / 60.0f));
