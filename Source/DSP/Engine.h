@@ -132,7 +132,7 @@ struct Shared
     float stormLevel = 0.0f;       // 0..1
     float snrDb = 40.0f, audSnrDb = 40.0f, berCodec = 0.0f, berTheory = 0.0f;
     int state = kOnline;
-    int lostRemain = 0, retrainRemain = 0, retrainTotal = 1, dropRemain = 0, holdRemain = 0, cooldown = 0;
+    int lostRemain = 0, retrainRemain = 0, retrainTotal = 1, dropRemain = 0, holdRemain = 0, cooldown = 0, failedRetrains = 0;
     bool holdShort = false, grainRequest = false, prevRetrainParam = false;
     float baudHz = 2400.0f;
     int levels = 8; bool psk = false;
@@ -673,7 +673,7 @@ private:
         if (p.retrain && !S.prevRetrainParam) startRetrain (p);
         S.prevRetrainParam = p.retrain;
         if (S.lostRemain > 0) { S.lostRemain -= blk; if (S.lostRemain <= 0) startRetrain (p); }
-        if (S.retrainRemain > 0) { S.retrainRemain -= blk; if (S.retrainRemain <= 0) { S.retrainRemain = 0; S.cooldown = (int) (1.2f * fs); } }
+        if (S.retrainRemain > 0) { S.retrainRemain -= blk; if (S.retrainRemain <= 0) { S.retrainRemain = 0; S.cooldown = (int) (1.2f * fs * (float) (1 << std::min (S.failedRetrains, 4))); } }   // backoff: 1.2, 2.4, 4.8, 9.6, 19 s
         if (S.dropRemain > 0) S.dropRemain -= blk;
         if (S.holdRemain > 0) S.holdRemain -= blk;
         if (S.cooldown > 0) S.cooldown -= blk;
@@ -682,7 +682,10 @@ private:
             const float need = 8.0f + 3.2f * (float) orderBits (p.order);
             // retrain only on a line that is degraded but recoverable; a dead line (far below the threshold) never connects, so no retrain loop
             // retrain only when the line itself is failing (same margin for every engine)
-            if (S.snrDb + 20.0f < need && S.snrDb + 20.0f > need - 14.0f) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); }
+            // like a real modem on a poor line: each retrain that does not fix it doubles the wait before the next one (no endless handshake loop);
+            // the count resets once the line is good again
+            if (S.snrDb + 20.0f < need && S.snrDb + 20.0f > need - 14.0f) { S.lostRemain = (int) (0.12f * fs); S.cooldown = (int) (0.5f * fs); ++S.failedRetrains; }
+            else if (S.snrDb + 20.0f >= need) S.failedRetrains = 0;
         }
         // random line failures when not synced
         if (!p.sync)

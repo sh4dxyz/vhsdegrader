@@ -14,10 +14,10 @@ inline const std::vector<Preset>& all()
         { "INIT",                   { {"engine", kDirect}, {"speed", 16}, {"codec", 11}, {"qamany", 0}, {"line", 0.0f}, {"connection", 1.0f}, {"noise", 0.0f}, {"biterr", 0.0f}, {"snap", 0.0f}, {"correction", 0}, {"autoretrain", 0} } },   // transparent: switch things on yourself
         { "CONNECT 14400",          { } },   // plain defaults
         { "VAPOR DIAL-UP",          { {"engine", kV34}, {"speed", 13}, {"order", 4}, {"snap", 0.45f}, {"noise", 0.08f}, {"echo", 0.18f}, {"echocxl", 0.2f}, {"drift", 1.5f}, {"tone", -0.25f}, {"width", 1.4f}, {"connection", 0.9f} } },
-        { "PACKET LOSS 33.6K",      { {"engine", kV34}, {"speed", 13}, {"codec", 2}, {"adpcm", 2}, {"connection", 0.42f}, {"biterr", 0.35f}, {"noise", 0.25f}, {"corrupt", 0} } },
+        { "PACKET LOSS 33.6K",      { {"engine", kV34}, {"speed", 13}, {"codec", 2}, {"adpcm", 2}, {"connection", 0.42f}, {"biterr", 0.35f}, {"noise", 0.25f}, {"corrupt", 0}, {"autoretrain", 0} } },
         { "4-QAM GRIT",             { {"engine", kV34}, {"order", 0}, {"snap", 1.0f}, {"baud", 0.65f}, {"qamany", 1}, {"mix", 0.85f}, {"punch", 0.35f} } },
         { "2400 BAUD SPY",          { {"engine", kV22bis}, {"speed", 2}, {"codec", 1}, {"source", 0}, {"order", 2}, {"noise", 0.18f} } },
-        { "V.32BIS BAD LINE",       { {"engine", kV32bis}, {"speed", 7}, {"codec", 2}, {"adpcm", 0}, {"connection", 0.5f}, {"noise", 0.35f}, {"autoretrain", 1}, {"hiss", 0.2f} } },
+        { "V.32BIS BAD LINE",       { {"engine", kV32bis}, {"speed", 7}, {"codec", 2}, {"adpcm", 0}, {"connection", 0.5f}, {"noise", 0.2f}, {"autoretrain", 1}, {"hiss", 0.2f} } },   // noisy, but above the retrain threshold
         { "1200 BAUD BREAKS",       { {"engine", kBell103}, {"speed", 1}, {"codec", 3}, {"source", 1}, {"order", 0}, {"lowkeep", 120} } },
         { "BIT-ERROR BASS",         { {"engine", kDirect}, {"codec", 3}, {"source", 2}, {"biterr", 0.6f}, {"lowkeep", 90}, {"qamany", 0} } },
         { "OVERDRIVEN CONSTELLATION", { {"engine", kQam}, {"order", 0}, {"snap", 1.0f}, {"baud", 0.8f}, {"source", 2}, {"lowkeep", 70}, {"ingain", 6} } },
@@ -31,7 +31,7 @@ inline const std::vector<Preset>& all()
         { "BUFFERING... FREEZE",    { {"engine", kStream}, {"model", 4}, {"connection", 0.5f}, {"freeze", 0.4f}, {"conceal", 2}, {"source", 0} } },
         { "LOSING CARRIER",         { {"engine", kV34}, {"connection", 0.25f}, {"autoretrain", 1}, {"weather", 0.5f}, {"conceal", 3}, {"source", 1}, {"sound", 0} } },
         { "STORM ON THE LINE",      { {"engine", kV34}, {"weather", 0.9f}, {"wxspeed", 0.55f}, {"impulse", 0.35f}, {"hiss", 0.25f}, {"connection", 0.55f}, {"drift", 6} } },
-        { "FAXED SYNTH",            { {"engine", kFax}, {"model", 2}, {"source", 3}, {"connection", 0.6f}, {"noise", 0.3f} } },
+        { "FAXED SYNTH",            { {"engine", kFax}, {"model", 2}, {"source", 3}, {"connection", 0.6f}, {"noise", 0.3f}, {"autoretrain", 0} } },
         { "LINE NOISE BED",         { {"engine", kV32bis}, {"noise", 1.0f}, {"hiss", 0.5f}, {"mix", 0.6f} } },
         { "WARM CELL",              { {"engine", kCell}, {"connection", 0.78f}, {"source", 0} } },
         { "SHORTWAVE GHOST",        { {"engine", kRadio}, {"weather", 0.35f}, {"drift", 4}, {"hiss", 0.15f} } },
