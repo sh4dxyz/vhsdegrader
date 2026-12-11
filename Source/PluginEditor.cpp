@@ -436,32 +436,73 @@ void NatcomContent::paintStatic (Graphics& g)
     const auto& P = pal();
     paintChassis (g);
     paintHeader (g);
-    {   // wear on the plastic case (like the original): hairline scratches, a little grime towards the edges, tiny chips on the rims.
-        // Case areas only (the screen and its bezel are left clean); fixed seed so it never changes between sessions
+    {   // Wear on the plastic case, modelled on the original's case: a faint mottled finish, clusters of fine curved scratches, a few short
+        // dark scuffs (as if it rubbed against a wall) mostly near the edges, and tiny light chips on the rims.
+        // Case areas only (screen and bezel stay clean); fixed seed so it never changes between sessions.
         Random rnd (0x5EED);
         auto onCase = [] (float x, float y) { return y < 50.0f || y > 540.0f || x < 34.0f || x > (float) W - 34.0f; };
         g.saveState();
-        for (int k = 0; k < 380; ++k)
-        {
-            const float x = rnd.nextFloat() * (float) W, y = rnd.nextFloat() * (float) H;
-            if (! onCase (x, y)) continue;
-            const float len = 3.0f + 14.0f * rnd.nextFloat() * rnd.nextFloat(), ang = (rnd.nextFloat() - 0.5f) * 2.6f;
-            const float dx = std::cos (ang) * len, dy = std::sin (ang) * len;
-            g.setColour (Colour (0xff3b3249).withAlpha (0.10f + 0.16f * rnd.nextFloat())); g.drawLine (x, y, x + dx, y + dy, 0.5f);
-            g.setColour (Colours::white.withAlpha (0.10f + 0.10f * rnd.nextFloat())); g.drawLine (x, y + 0.6f, x + dx, y + dy + 0.6f, 0.4f);
+        {   // case-only clip
+            RectangleList<int> rl; rl.add (Rectangle<int> (0, 0, W, H)); rl.subtract (Rectangle<int> (34, 50, W - 68, 490)); g.reduceClipRegion (rl);
         }
-        for (int k = 0; k < 90; ++k)
-        {   // chips on the rims: tiny lighter flecks along the case edges
+        {   // 1) mottling: a smooth low-res value-noise field, scaled up
+            Image mot (Image::ARGB, 100, 65, true);
+            Random rm (0xB10B);
+            for (int y = 0; y < 65; ++y) for (int x = 0; x < 100; ++x)
+            {
+                const float v = rm.nextFloat();
+                mot.setPixelAt (x, y, v > 0.5f ? Colours::white.withAlpha ((v - 0.5f) * 0.10f) : Colour (0xff2c2438).withAlpha ((0.5f - v) * 0.09f));
+            }
+            g.setImageResamplingQuality (Graphics::highResamplingQuality);
+            g.drawImage (mot, Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
+            for (int k = 0; k < 2600; ++k)
+            {   // fine grain
+                const float x = rnd.nextFloat() * (float) W, y = rnd.nextFloat() * (float) H;
+                g.setColour ((rnd.nextBool() ? Colours::white : Colour (0xff2c2438)).withAlpha (0.035f + 0.04f * rnd.nextFloat())); g.fillRect (x, y, 0.6f, 0.6f);
+            }
+        }
+        // 2) scratches: clusters of 2-5 nearly parallel fine curved hairlines
+        for (int c = 0; c < 46; ++c)
+        {
+            float cx, cy; do { cx = rnd.nextFloat() * (float) W; cy = rnd.nextFloat() * (float) H; } while (! onCase (cx, cy));
+            const float ang = (rnd.nextFloat() - 0.5f) * 3.1f, n = 2.0f + std::floor (rnd.nextFloat() * 4.0f);
+            for (int k = 0; k < (int) n; ++k)
+            {
+                const float len = 3.0f + 11.0f * rnd.nextFloat(), off = (float) k * (0.7f + 1.2f * rnd.nextFloat());
+                const float a2 = ang + (rnd.nextFloat() - 0.5f) * 0.25f, bend = (rnd.nextFloat() - 0.5f) * 2.2f;
+                const float x0 = cx - std::sin (a2) * off + (rnd.nextFloat() - 0.5f) * 3.0f, y0 = cy + std::cos (a2) * off;
+                const float x1 = x0 + std::cos (a2) * len, y1 = y0 + std::sin (a2) * len;
+                Path sc; sc.startNewSubPath (x0, y0); sc.quadraticTo ((x0 + x1) * 0.5f - std::sin (a2) * bend, (y0 + y1) * 0.5f + std::cos (a2) * bend, x1, y1);
+                g.setColour (Colour (0xff4a4152).withAlpha (0.10f + 0.16f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.35f + 0.25f * rnd.nextFloat()));
+                g.setColour (Colours::white.withAlpha (0.12f + 0.10f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.3f), AffineTransform::translation (0.25f, 0.45f));
+            }
+        }
+        // 3) dark scuffs: short soft smudges, mostly near the outer edges and the plate's lower lip
+        for (int k = 0; k < 26; ++k)
+        {
+            float x, y;
+            const float side = rnd.nextFloat();
+            if (side < 0.35f) { x = 14.0f + rnd.nextFloat() * ((float) W - 28.0f); y = (float) H - 6.0f - rnd.nextFloat() * 22.0f; }
+            else if (side < 0.55f) { x = 14.0f + rnd.nextFloat() * ((float) W - 28.0f); y = 4.0f + rnd.nextFloat() * 14.0f; }
+            else if (side < 0.78f) { x = 4.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
+            else { x = (float) W - 28.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
+            const float len = 1.5f + 6.0f * rnd.nextFloat(), ang = (rnd.nextFloat() - 0.5f) * 0.9f + (side >= 0.55f ? 1.5708f : 0.0f);
+            const float al = 0.10f + 0.22f * rnd.nextFloat();
+            for (int s2 = 0; s2 < 3; ++s2)
+            {   // soft: a few slightly offset, fainter strokes
+                const float o = (float) s2 * 0.35f;
+                g.setColour (Colour (0xff17121b).withAlpha (al * (s2 == 0 ? 1.0f : 0.45f)));
+                g.drawLine (x + o, y + o * 0.6f, x + std::cos (ang) * len + o, y + std::sin (ang) * len + o * 0.6f, s2 == 0 ? 0.7f : 1.3f);
+            }
+        }
+        // 4) chips on the rims: tiny lighter flecks along the case edges
+        for (int k = 0; k < 70; ++k)
+        {
             const bool horiz = rnd.nextBool(); float x, y;
             if (horiz) { x = 20.0f + rnd.nextFloat() * ((float) W - 40.0f); y = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) H - 6.0f + rnd.nextFloat() * 3.0f; }
             else { y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); x = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) W - 6.0f + rnd.nextFloat() * 3.0f; }
-            g.setColour (Colours::white.withAlpha (0.25f + 0.25f * rnd.nextFloat())); g.fillEllipse (x, y, 1.0f + rnd.nextFloat() * 1.6f, 0.8f + rnd.nextFloat());
+            g.setColour (Colours::white.withAlpha (0.20f + 0.25f * rnd.nextFloat())); g.fillEllipse (x, y, 0.8f + rnd.nextFloat() * 1.4f, 0.6f + rnd.nextFloat() * 0.8f);
         }
-        // grime: a faint darkening hugging the outer edges and corners
-        ColourGradient gTop (Colour (0xff2c2438).withAlpha (0.10f), 0, 0, Colours::transparentBlack, 0, 12.0f, false);
-        g.setGradientFill (gTop); g.fillRect (0.0f, 0.0f, (float) W, 12.0f);
-        ColourGradient gBot (Colours::transparentBlack, 0, (float) H - 14.0f, Colour (0xff2c2438).withAlpha (0.12f), 0, (float) H, false);
-        g.setGradientFill (gBot); g.fillRect (0.0f, (float) H - 14.0f, (float) W, 14.0f);
         g.restoreState();
     }
     // screen glass (the housing and well are drawn in paintChassis)
@@ -538,7 +579,7 @@ static String stripeText (NatcomProcessor& proc, const String& id, float real)
     if (id == ids::dubs)    return "X" + String (roundToInt (real));
     if (id == ids::tone)    return std::abs (real) < 0.03f ? String ("FLAT") : String (real > 0 ? "+" : "") + String (real * 6.0f, 1);
     if (id == ids::punch)   return real > 0.005f ? String (roundToInt (real * 100.0f)) + "%" : (natcom::sourcePunch (indexOf2 (proc, ids::source)) > 0.0f ? String ("AUTO") : String ("0%"));
-    if (id == ids::freeze)  return String (roundToInt (real * 100.0f)) + "%";
+    if (id == ids::freeze)  return String (roundToInt (30.0f * std::pow (33.33f, real))) + " MS";   // HOLD LINE loop length
     if (id == ids::width)   return String (roundToInt (real * 100.0f)) + "%";
     if (auto* p = proc.apvts.getParameter (id)) return p->getText (p->convertTo0to1 (real), 0);
     return {};
