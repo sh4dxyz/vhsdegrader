@@ -48,6 +48,12 @@ jobs:
       - name: Build AU (macOS)
         if: runner.os == 'macOS'
         run: cmake --build build --config Release --parallel --target NATCOM_AU
+      - name: Ad-hoc sign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for b in build/NATCOM_artefacts/Release/VST3/*.vst3 build/NATCOM_artefacts/Release/AU/*.component build/NATCOM_artefacts/Release/Standalone/*.app; do
+            [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict "$b" && echo "signed $b"
+          done
       - name: Collect
         shell: bash
         run: |
