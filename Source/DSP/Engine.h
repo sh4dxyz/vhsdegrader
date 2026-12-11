@@ -272,6 +272,7 @@ public:
     {
         prepared = true;
         fs = (float) sampleRate;
+        berSmooth = 0.0f;
         for (int c = 0; c < 2; ++c)
         {
             auto& ch = chan[c];
@@ -416,7 +417,7 @@ private:
     float effLo = 20, effHi = 20000;
     float v90Amt = 0.0f, v90Levels = 16.0f, berMargin = 20.0f, lineAmtNow = 1.0f, tapeDrive = 1.0f; bool linHpOn = false;
     float vaporCh = 0, wowLfo = 0, wowLfo2 = 0, retrainAmp = 0;
-    float evmSmooth = 0.02f, berSmooth = 0, berWindowBits = 0, berWindowErr = 0;
+    float evmSmooth = 0.02f, berSmooth = 0,   /* berSmooth: shown BER with the original's slow recovery */ berWindowBits = 0, berWindowErr = 0;
     uint64_t lastBits[2] = {}, lastFlips[2] = {};
     Biquad specBp[Telemetry::kSpec]; float specEnv[Telemetry::kSpec] {};
     int segCounter = 0, segErr = 0, errFlashCtr = 0; float segPeak = 0.0f;
@@ -474,6 +475,7 @@ private:
             const float latCodec = ((float) codecLat + (float) fifoPrefill + 2.0f) / fc;
             latHost = latCodec * fs + (fc < fs * 0.92f ? (float) chan[0].reconFir.delay() + 3.8f / fc * fs : 0.0f) + (modemOn ? (qamStage ? (float) HilbertLong::D : (float) Hilbert::D / fc * fs) : 0.0f);
             tele.engineShown.store (engine); tele.codecShown.store (codecId);
+            for (auto& a : tele.constA) a = 0.0f;   // new engine: drop the previous one's symbols from the I/Q view
             tele.latencyMs.store (latCodec * 1000.0f);
         }
         const bool qa = ei.modem || p.qamAny;
@@ -743,7 +745,12 @@ private:
                 const float snrLin = std::pow (10.0f, tele.snr.load() * 0.1f), bitsPer = std::max (1.0f, std::log2 (M));
                 berShown = std::max (berMeasured, clampf ((4.0f / bitsPer) * (1.0f - 1.0f / std::sqrt (M)) * qfunc (std::sqrt (3.0f * snrLin / (M - 1.0f))), 0.0f, 0.5f));
             }
-            tele.ber.store (berShown);
+            // like the original (seen on its videos): the readout jumps up at once but recovers slowly, about 1.3 decades per second (back to CLEAN ~4.5 s after the line recovers), so
+            // after the line comes back the status steps down BAD LINE -> DEGRADED -> NOISY -> GOOD -> CLEAN on its own (no retrain needed)
+            if (berShown >= berSmooth) berSmooth = berShown;
+            else berSmooth = std::max (berShown, berSmooth * std::pow (10.0f, -1.3f * dt));
+            if (berSmooth < 1.0e-9f) berSmooth = 0.0f;
+            tele.ber.store (berSmooth);
             if (bf > 0) errFlashCtr = (int) (0.09f * fs / blockSamples);
             else if (errFlashCtr > 0) --errFlashCtr;
             tele.errFlash.store (errFlashCtr);
@@ -1042,6 +1049,7 @@ private:
         // TAPE runs hotter into saturation as the connection drops (measured: louder, more upper harmonics on loud passages only)
         if (engine == kTape && tapeDrive > 1.001f) y = std::tanh (y * tapeDrive * 1.5f) * (1.0f / 1.5f);   // + measured tilt (mids ~2 dB up vs the low end)
         if (modemOn && !qamStage) y = modemTick (ch, ci, y, p, fc, false);   // line noise only (stays inside the engine band)
+        else if (!modemOn && ci == 0) (void) modemTick (ch, ci, y, p, fc, false);   // no modem: the I/Q view and SNR / EVM readouts still follow the audio (display only, sound untouched)
         y = lineTick (ch, ci, y, p);
         // overloads saturate here, at the codec rate, so their products stay inside the engine band (the output clipper would spray them up to 24 kHz)
         return 0.78f * softClip (y * (1.0f / 0.78f));

@@ -473,8 +473,10 @@ void NatcomContent::paintStatic (Graphics& g)
                 const float x0 = cx - std::sin (a2) * off + (rnd.nextFloat() - 0.5f) * 3.0f, y0 = cy + std::cos (a2) * off;
                 const float x1 = x0 + std::cos (a2) * len, y1 = y0 + std::sin (a2) * len;
                 Path sc; sc.startNewSubPath (x0, y0); sc.quadraticTo ((x0 + x1) * 0.5f - std::sin (a2) * bend, (y0 + y1) * 0.5f + std::cos (a2) * bend, x1, y1);
-                g.setColour (Colour (0xff4a4152).withAlpha (0.10f + 0.16f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.35f + 0.25f * rnd.nextFloat()));
-                g.setColour (Colours::white.withAlpha (0.12f + 0.10f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.3f), AffineTransform::translation (0.25f, 0.45f));
+                // hairlines: faint and thin (a few slightly stronger ones, never dark strokes)
+                const bool strong = rnd.nextFloat() < 0.2f;
+                g.setColour (Colour (0xff4a4152).withAlpha (strong ? 0.08f + 0.05f * rnd.nextFloat() : 0.03f + 0.05f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (strong ? 0.32f : 0.2f + 0.1f * rnd.nextFloat()));
+                g.setColour (Colours::white.withAlpha (0.07f + 0.07f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.22f), AffineTransform::translation (0.25f, 0.45f));
             }
         }
         // 3) dark scuffs: short soft smudges, mostly near the outer edges and the plate's lower lip
@@ -487,12 +489,12 @@ void NatcomContent::paintStatic (Graphics& g)
             else if (side < 0.78f) { x = 4.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
             else { x = (float) W - 28.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
             const float len = 1.5f + 6.0f * rnd.nextFloat(), ang = (rnd.nextFloat() - 0.5f) * 0.9f + (side >= 0.55f ? 1.5708f : 0.0f);
-            const float al = 0.10f + 0.22f * rnd.nextFloat();
+            const float al = 0.04f + 0.08f * rnd.nextFloat();
             for (int s2 = 0; s2 < 3; ++s2)
             {   // soft: a few slightly offset, fainter strokes
-                const float o = (float) s2 * 0.35f;
-                g.setColour (Colour (0xff17121b).withAlpha (al * (s2 == 0 ? 1.0f : 0.45f)));
-                g.drawLine (x + o, y + o * 0.6f, x + std::cos (ang) * len + o, y + std::sin (ang) * len + o * 0.6f, s2 == 0 ? 0.7f : 1.3f);
+                const float o = (float) s2 * 0.3f;
+                g.setColour (Colour (0xff17121b).withAlpha (al * (s2 == 0 ? 1.0f : 0.4f)));
+                g.drawLine (x + o, y + o * 0.6f, x + std::cos (ang) * len + o, y + std::sin (ang) * len + o * 0.6f, s2 == 0 ? 0.45f : 0.8f);
             }
         }
         // 4) chips on the rims: tiny lighter flecks along the case edges
@@ -913,11 +915,15 @@ void NatcomContent::paintModem (Graphics& g)
     const int state = tele.state.load();
     const float snr = tele.snr.load();
     const float connV = realOf (P (ids::connection));
-    const bool bypassedM = P (ids::bypass)->getValue() > 0.5f;   // bypassed = the signal passes clean
-    String q = bypassedM ? "CLEAN" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "TRAINING"
-             : (connV >= 0.97f ? "CLEAN" : (snr < 12.0f ? "LOSING CARRIER" : (snr < 22.0f ? "BAD LINE" : (snr < 32.0f ? "DEGRADED" : "GOOD"))));
+    const bool bypassedM = P (ids::bypass)->getValue() > 0.5f;   // bypassed: BYPASS; clean line: CLEAN
+    // status from the shown BER, like the original (its videos: BAD LINE -> DEGRADED -> NOISY -> GOOD -> CLEAN as the BER readout recovers)
+    const float berQ = tele.ber.load();
+    const int lvl = berQ >= 1.0e-3f ? 4 : berQ >= 3.0e-5f ? 3 : berQ >= 5.0e-6f ? 2 : berQ >= 1.0e-7f ? 1 : 0;
+    static const char* lvlName[5] = { "CLEAN", "GOOD", "NOISY", "DEGRADED", "BAD LINE" };
+    const String q = bypassedM ? "BYPASS" : state == natcom::kLost ? "NO CARRIER" : state == natcom::kRetrain ? "TRAINING" : lvlName[lvl];
+    const Colour qc = bypassedM ? accent : (state != natcom::kOnline || lvl >= 3) ? warn : lvl == 2 ? warn.interpolatedWith (accent, 0.5f) : accent;
     { const float tw = font (12.0f).getStringWidthFloat (q) + 12.0f; g.setColour (col (pl.panel)); g.fillRect (384.0f - tw, 303.0f, tw, 9.0f); }
-    drawText (g, q, 380, 312, 12.0f, (! bypassedM && (state != natcom::kOnline || snr < 22.0f)) ? warn : accent, Justification::centredRight, 140.0f);
+    drawText (g, q, 380, 312, 12.0f, qc, Justification::centredRight, 140.0f);
 
     if (state == natcom::kRetrain)
     {   // like the original: the RETRAIN key becomes a small red progress box "RETRAIN.. nn%"
@@ -1506,7 +1512,9 @@ void NatcomContent::mouseDown (const MouseEvent& e)
                 subs[(size_t) ci].addItem (i + 1, item, true, i == proc.getCurrentProgram());
             }
             m.addSeparator();
-            for (int c = 0; c < cats.size(); ++c) m.addSubMenu (cats[c], subs[(size_t) c]);
+            const int classic = cats.indexOf ("CLASSIC");   // CLASSIC first, then DRUMS, VOCALS ...
+            if (classic >= 0) m.addSubMenu (cats[classic], subs[(size_t) classic]);
+            for (int c = 0; c < cats.size(); ++c) if (c != classic) m.addSubMenu (cats[c], subs[(size_t) c]);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
             break;
         }

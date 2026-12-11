@@ -71,7 +71,7 @@ inline const std::vector<Preset>& all()
     static std::vector<Preset> all2;
     if (all2.empty())
     {
-        all2 = p;
+        all2.assign (p.begin(), p.begin() + 2);   // INIT, CONNECT 14400, then CLASSIC before every other category
         all2.push_back (make ("CLASSIC: V.32BIS",  {}, { {"engine", kV32bis}, {"speed", 7},  {"codec", 0} }));
         all2.push_back (make ("CLASSIC: V.34",     {}, { {"engine", kV34},    {"speed", 13}, {"codec", 0} }));
         all2.push_back (make ("CLASSIC: V.90",     {}, { {"engine", kV90},    {"speed", 16}, {"codec", 0} }));
@@ -89,6 +89,7 @@ inline const std::vector<Preset>& all()
         all2.push_back (make ("CLASSIC: STREAM",   {}, { {"engine", kStream}, {"codec", 0} }));
         all2.push_back (make ("CLASSIC: CELL",     {}, { {"engine", kCell},   {"codec", 0} }));
         all2.push_back (make ("CLASSIC: RADIO",    {}, { {"engine", kRadio},  {"codec", 0} }));
+        all2.insert (all2.end(), p.begin() + 2, p.end());   // DRUMS, VOCALS ... EXPERIMENTAL
     }
     return all2;
 }
