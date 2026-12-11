@@ -1148,7 +1148,11 @@ private:
                     while (cn > 0 && (a < cn || a >= L - cn) && (b2 < cn || b2 >= L - cn));
                     gI = (float) a * 2.0f / (float) (L - 1) - 1.0f; gQ = (float) b2 * 2.0f / (float) (L - 1) - 1.0f;
                 }
-                const float dI = training ? ni : gI + ei, dQ = training ? nq : gQ + eq;
+                // the shown cloud spreads with the line noise, enlarged so that it still reads on the dense 16 x 16 lattice (lattice spacing 0.13):
+                // clean = sharp points, ~15 dB = a few cells, ~8 dB and below = the whole disc; wrapped inside the disc so nothing piles up on a border
+                float dI = gI + ei * 3.2f, dQ = gQ + eq * 3.2f;
+                if (training) { dI = ni; dQ = nq; }
+                else { const float rr2 = std::sqrt (dI * dI + dQ * dQ), lim = 1.15f; if (rr2 > lim) { const float t = std::fmod (rr2, 2.0f * lim), k = (t < lim ? t : 2.0f * lim - t) / rr2; dI *= k; dQ *= k; } }   // beyond the disc: mirrored back in (a filled cloud, not a ring or a hot spot)
                 tele.constI[w] = clampf (dI, -1.3f, 1.3f); tele.constQ[w] = clampf (dQ, -1.3f, 1.3f);
                 tele.constA[w] = clampf ((20.0f * std::log10 (m.env + 1.0e-6f) + 42.0f) / 36.0f, 0.0f, 1.0f);   // lit by the music
                 tele.constW.store ((w + 1) % Telemetry::kConst, std::memory_order_relaxed);
