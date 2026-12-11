@@ -96,6 +96,11 @@ void NatcomContent::addToggle (const String& id, const String& label, float x, f
     Widget wd; wd.kind = Kind::Toggle; wd.prm = P (id); wd.label = label; wd.r = { x, y - 8.0f, w, 16.0f }; widgets.push_back (std::move (wd));
 }
 
+// The lower control plate is as wide as the screen housing above it (x 20..980); everything on it is laid out for the old 8..992 plate,
+// so its x positions are remapped into the new width (positions only: sizes stay the same).
+static inline float bx (float x) { return 20.0f + (x - 8.0f) * (960.0f / 984.0f); }
+static inline float bxr (float x, float w) { return bx (x + 0.5f * w) - 0.5f * w; }   // left edge of a w-wide item centred where it used to be
+
 void NatcomContent::addKnob (const String& id, const String& label, const String& lo, const String& hi, float cx, float cy, float rad, bool stepped)
 {
     Widget wd; wd.kind = Kind::Knob; wd.prm = P (id); wd.label = label; wd.minLabel = lo; wd.maxLabel = hi; wd.stepped = stepped;
@@ -206,18 +211,18 @@ void NatcomContent::build()
     addStripe (ids::freeze, 760, 436, 124); addStripe (ids::dubs, 760, 456, 124); addStripe (ids::tone, 760, 476, 124); addStripe (ids::width, 760, 496, 124);
 
     // ---- hardware
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::bypass); w.label = "BYPASS"; w.r = { 24, 575, 46, 44 }; widgets.push_back (w); }
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::drop); w.label = "DROP"; w.latch = false; w.r = { 78, 575, 46, 44 }; widgets.push_back (w); }
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::hold); w.label = "HOLD\nLINE"; w.r = { 132, 575, 46, 44 }; widgets.push_back (w); }
-    addKnob (ids::noise, "NOISE", "0", "100%", 228, 597, 22);
-    addKnob (ids::biterr, "BIT ERR", "0", "100%", 312, 597, 22);
-    addKnob (ids::snap, "SNAP", "0", "100%", 415, 597, 22);
-    addKnob (ids::baud, "BAUD", "LO", "HI", 491, 597, 22);
-    addKnob (ids::rotate, "ROTATE", "-", "+", 567, 597, 22);
-    addKnob (ids::order, "ORDER", "", "", 644, 596, 16, true);
-    { Widget w; w.kind = Kind::Fader; w.prm = P (ids::connection); w.r = { 706, 588, 150, 20 }; w.track = { 712, 597, 138, 0 }; widgets.push_back (w); }
-    addKnob (ids::mix, "", "DRY", "WET", 932, 596, 25);
-    { Widget w; w.kind = Kind::Toggle; w.prm = P (ids::qamany); w.label = ""; w.r = { 466, 543, 14, 14 }; w.index = 1; widgets.push_back (w); }
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::bypass); w.label = "BYPASS"; w.r = { bxr (24, 46), 575, 46, 44 }; widgets.push_back (w); }
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::drop); w.label = "DROP"; w.latch = false; w.r = { bxr (78, 46), 575, 46, 44 }; widgets.push_back (w); }
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::hold); w.label = "HOLD\nLINE"; w.r = { bxr (132, 46), 575, 46, 44 }; widgets.push_back (w); }
+    addKnob (ids::noise, "NOISE", "0", "100%", bx (228), 597, 22);
+    addKnob (ids::biterr, "BIT ERR", "0", "100%", bx (312), 597, 22);
+    addKnob (ids::snap, "SNAP", "0", "100%", bx (415), 597, 22);
+    addKnob (ids::baud, "BAUD", "LO", "HI", bx (491), 597, 22);
+    addKnob (ids::rotate, "ROTATE", "-", "+", bx (567), 597, 22);
+    addKnob (ids::order, "ORDER", "", "", bx (644), 596, 16, true);
+    { Widget w; w.kind = Kind::Fader; w.prm = P (ids::connection); w.r = { bxr (706, 150), 588, 150, 20 }; w.track = { bxr (706, 150) + 6.0f, 597, 138, 0 }; widgets.push_back (w); }
+    addKnob (ids::mix, "", "DRY", "WET", bx (932), 596, 25);
+    { Widget w; w.kind = Kind::Toggle; w.prm = P (ids::qamany); w.label = ""; w.r = { bxr (466, 14), 543, 14, 14 }; w.index = 1; widgets.push_back (w); }
 }
 
 //==============================================================================
@@ -367,7 +372,7 @@ void NatcomContent::paintChassis (Graphics& g)
     }
     // ---- lower control plate: slightly recessed panel with a machined seam
     {
-        const Rectangle<float> plate (8.0f, 538.0f, (float) W - 16.0f, (float) H - 546.0f);
+        const Rectangle<float> plate (20.0f, 538.0f, (float) W - 40.0f, (float) H - 546.0f);   // same width as the screen housing above
         Path pp; pp.addRoundedRectangle (plate, 18.0f);
         ColourGradient pg (Colour (0xffcfc6dc), 0, plate.getY(), Colour (0xffbdb2cc), 0, plate.getBottom(), false);
         g.setGradientFill (pg); g.fillPath (pp);
@@ -378,7 +383,7 @@ void NatcomContent::paintChassis (Graphics& g)
         g.setColour (Colour (0xff4b4160).withAlpha (0.55f)); g.drawRoundedRectangle (plate, 18.0f, 1.0f);
     }
     // ---- corner screws with slot, bevel and shadow
-    for (auto pt : { Point<float> (17, 17), Point<float> (W - 17.0f, 17), Point<float> (17, H - 17.0f), Point<float> (W - 17.0f, H - 17.0f) })
+    for (auto pt : { Point<float> (17, 17), Point<float> (W - 17.0f, 17), Point<float> (29, H - 17.0f), Point<float> (W - 29.0f, H - 17.0f) })
     {
         g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (pt.x - 6.0f, pt.y - 4.6f, 12.0f, 12.0f);
         ColourGradient sc (Colour (0xfff4f0f8), pt.x - 4.0f, pt.y - 5.0f, Colour (0xff7c7090), pt.x + 5.0f, pt.y + 6.0f, true);
@@ -545,13 +550,14 @@ void NatcomContent::paintStatic (Graphics& g)
         g.drawLine (cx - halfW, y, cx - tw, y, 0.8f); g.drawLine (cx + tw, y, cx + halfW, y, 0.8f);
         drawText (g, t, cx, y, 11.0f, ink, Justification::centred, 140.0f);
     };
-    rule (95, 550, 82, "LINE CONTROL"); rule (270, 550, 82, "DEGRADATION"); rule (528, 550, 112, "CONSTELLATION"); rule (780, 550, 80, "CONNECTION"); rule (932, 550, 42, "MIX");
+    const float ks = 960.0f / 984.0f;
+    rule (bx (95), 550, 82 * ks, "LINE CONTROL"); rule (bx (270), 550, 82 * ks, "DEGRADATION"); rule (bx (528), 550, 112 * ks, "CONSTELLATION"); rule (bx (780), 550, 80 * ks, "CONNECTION"); rule (bx (932), 550, 42 * ks, "MIX");
     // connection scale labels
-    drawText (g, "LOST", 708, 628, 11.0f, ink); drawText (g, "CLEAN", 858, 628, 11.0f, ink, Justification::centredRight, 60.0f);
-    for (int x : { 365, 450 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
+    drawText (g, "LOST", bx (708), 628, 11.0f, ink); drawText (g, "CLEAN", bx (858), 628, 11.0f, ink, Justification::centredRight, 60.0f);
+    for (int x : { 365, 450 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
     // the CONSTELLATION / CONNECTION divider sits clear of the ORDER "64" label
-    for (int x : { 190, 692 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
-    for (int x : { 872 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine ((float) x, 545.0f, (float) x, 636.0f, 0.8f); }
+    for (int x : { 190, 692 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
+    for (int x : { 872 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
 }
 
 void NatcomContent::paintStripe (Graphics& g, const Widget& w)
@@ -1256,14 +1262,15 @@ void NatcomContent::paintHardware (Graphics& g)
             const float v = w.prm->getValue();
             const Colour segc[] = { Colour (0xfff4a8a4), Colour (0xfff4a8a4), Colour (0xfff5cba0), Colour (0xfff5cba0), Colour (0xfff5cba0),
                                     Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc) };
-            const Rectangle<float> bez (706.0f, 566.0f, 146.0f, 21.0f);
+            const float fx = bxr (706, 150) - 706.0f;   // the fader group moved with the plate
+            const Rectangle<float> bez (706.0f + fx, 566.0f, 146.0f, 21.0f);
             softShadow (g, [&] { Path p; p.addRoundedRectangle (bez, 6.0f); return p; }(), 5.0f, { 0, 2 }, 0.30f);
             g.setColour (Colour (0xff0d0b10)); g.fillRoundedRectangle (bez, 6.0f);
             g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bez.translated (0.0f, 0.8f), 6.0f, 0.8f);   // lower rim catching light
             for (int i = 0; i < 10; ++i)
             {
                 const bool lit = v >= ((float) i + 0.5f) / 10.0f;
-                const Rectangle<float> cell (709.5f + (float) i * 14.0f, 569.5f, 12.0f, 14.0f);
+                const Rectangle<float> cell (709.5f + fx + (float) i * 14.0f, 569.5f, 12.0f, 14.0f);
                 if (lit)
                 {
                     g.setColour (segc[i].withAlpha (0.35f)); g.fillRoundedRectangle (cell.expanded (1.2f), 2.0f);   // glow
@@ -1274,8 +1281,8 @@ void NatcomContent::paintHardware (Graphics& g)
                 else { g.setColour (segc[i].withMultipliedBrightness (0.22f).withMultipliedSaturation (0.8f)); g.fillRoundedRectangle (cell, 1.5f); }
             }
             // track + cap
-            g.setColour (Colour (0xff231c30)); g.fillRoundedRectangle (710.0f, 594.0f, 142.0f, 7.0f, 3.0f);
-            g.setColour (Colour (0xff6c6180)); g.drawRoundedRectangle (710.0f, 594.0f, 142.0f, 7.0f, 3.0f, 1.0f);
+            g.setColour (Colour (0xff231c30)); g.fillRoundedRectangle (710.0f + fx, 594.0f, 142.0f, 7.0f, 3.0f);
+            g.setColour (Colour (0xff6c6180)); g.drawRoundedRectangle (710.0f + fx, 594.0f, 142.0f, 7.0f, 3.0f, 1.0f);
             const float cx = w.track.getX() + v * w.track.getWidth ();
             g.setColour (Colour (0x55000000)); g.fillRoundedRectangle (cx - 9.0f, 589.0f, 18.0f, 24.0f, 2.0f);
             ColourGradient cap (Colour (0xfff2eef6), cx - 9.0f, 587.0f, Colour (0xff9d94ab), cx + 9.0f, 611.0f, false);
