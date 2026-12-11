@@ -762,8 +762,13 @@ void NatcomContent::paintScope (Graphics& g)
     const auto& tele = proc.engine.tele;
     {   // panel title follows the tab
         static const char* titles[4] = { "CH1 CONSTELLATION", "CH1 WAVE", "CH1 TERRAIN", "CH1 SEGMENTS" };
-        g.setColour (col (pl.panel)); g.fillRect (410.0f, 102.0f, 200.0f, 9.0f);
-        drawText (g, titles[jlimit (0, 3, scopeMode)], 417.0f, 106.5f, 12.0f, text);
+        // wipe the static title ("CH1 CONSTELLATION", letters taller than its 9 px gap) completely, then re-draw the frame rules where the new,
+        // shorter title leaves them uncovered
+        const String t = titles[jlimit (0, 3, scopeMode)];
+        const float x0 = 410.0f, wOld = font (12.0f).getStringWidthFloat ("CH1 CONSTELLATION") + 14.0f, wNew = font (12.0f).getStringWidthFloat (t) + 14.0f;
+        g.setColour (col (pl.panel)); g.fillRect (x0, 99.0f, wOld + 2.0f, 15.0f);
+        g.setColour (line); g.drawLine (x0 + wNew, 103.5f, x0 + wOld + 2.0f, 103.5f, 1.0f); g.drawLine (x0 + wNew, 106.5f, x0 + wOld + 2.0f, 106.5f, 0.6f);
+        drawText (g, t, 417.0f, 106.5f, 12.0f, text);
     }
     if (scopeMode == 2) { paintTerrainPanel (g); return; }
     const Rectangle<float> box (407, 140, 160, 176);
@@ -1664,12 +1669,18 @@ void NatcomContent::timerCallback()
     // terrain rows come from the engine's 48-band spectrum
     // a new row every 2 frames (15 rows/s); each row keeps its own id so its dots travel with it as it recedes.
     // Level scale follows the music: the loudest band of the last seconds sits near the top, 60 dB of range below it
+    {   // is the audio running? (a stopped host no longer calls the plugin: its last spectrum would otherwise be drawn for ever)
+        const uint32_t pt = tele.procTick.load (std::memory_order_relaxed);
+        idleFrames = pt != lastProcTick ? 0 : idleFrames + 1; lastProcTick = pt;
+    }
     if (scopeMode == 2 && frame % 2 == 0 && P (ids::bypass)->getValue() < 0.5f)   // frozen while bypassed, like the original
     {
         std::array<float, 48> db {}; float mx = -120.0f;
         for (int b = 0; b < 48; ++b) { db[(size_t) b] = 20.0f * std::log10 (tele.spec[b] + 1.0e-7f); mx = jmax (mx, db[(size_t) b]); }
         terrainTopDb = mx > terrainTopDb ? terrainTopDb + 0.5f * (mx - terrainTopDb) : jmax (-40.0f, terrainTopDb - 0.15f);   // never zooms into the residual hiss of a silence
         std::array<float, 48> row {};
+        const bool silent = idleFrames > 3 || outShown < -66.0f;   // audio stopped or silent: the terrain keeps flowing but draws nothing
+        if (! silent)
         for (int b = 0; b < 48; ++b) row[(size_t) b] = jlimit (0.0f, 1.0f, (db[(size_t) b] - (terrainTopDb + 2.0f - 60.0f)) / 60.0f);
         terrain.push_back (row); terrainId.push_back (terrainSerial++);
         while (terrain.size() > 24) { terrain.erase (terrain.begin()); terrainId.erase (terrainId.begin()); }

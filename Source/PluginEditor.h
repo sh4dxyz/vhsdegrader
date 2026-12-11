@@ -98,7 +98,8 @@ private:
     juce::Typeface::Ptr typeface, caseTypeface;   // screen text (VT323) / engravings on the case (Share Tech Mono)
     Widget* active = nullptr;
     juce::Point<float> dragStart; float dragStartNorm = 0.0f;
-    int scopeMode = 0;
+    int scopeMode = 2;   // TERRAIN is the default view
+    uint32_t lastProcTick = 0; int idleFrames = 0;   // idleFrames: UI frames since the audio last ran
     juce::String hoverText;
     // terminal / status
     std::vector<juce::String> term;

@@ -142,6 +142,7 @@ struct Telemetry
 {
     static constexpr int kConst = 384, kWave = 1024, kSeg = 96;
     std::atomic<float> retrainProgress { 0.0f }, snr { 40.0f }, ber { 0.0f }, evm { 0.0f }, baud { 2400.0f }, inDb { -90.0f }, outDb { -90.0f }, latencyMs { 0.0f }, storm { 0.0f };
+    std::atomic<uint32_t> procTick { 0 };   // counts processed blocks: the editor sees whether audio is running at all
     std::atomic<int> state { kOnline }, leds { 0 }, constW { 0 }, waveW { 0 }, segW { 0 }, errFlash { 0 }, stallFlash { 0 }, modOrder { 4 }, engineShown { kV32bis }, codecShown { kG726 };
     std::atomic<uint32_t> onlineSeconds { 0 }, retrains { 0 }, slips { 0 };
     static constexpr int kSpec = 48;
@@ -401,6 +402,7 @@ public:
             }
         }
         for (int b = 0; b < Telemetry::kSpec; ++b) tele.spec[b] = specEnv[b];
+        tele.procTick.fetch_add (1, std::memory_order_relaxed);
         const float dbIn = 20.0f * std::log10 (inPeak + 1.0e-6f), dbOut = 20.0f * std::log10 (outPeak + 1.0e-6f);
         tele.inDb.store (std::max (dbIn, tele.inDb.load() - 1.5f)); tele.outDb.store (std::max (dbOut, tele.outDb.load() - 1.5f));
     }
