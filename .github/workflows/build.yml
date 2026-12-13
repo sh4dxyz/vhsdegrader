@@ -54,6 +54,15 @@ jobs:
           for b in build/NATCOM_artefacts/Release/VST3/*.vst3 build/NATCOM_artefacts/Release/AU/*.component build/NATCOM_artefacts/Release/Standalone/*.app; do
             [ -e "$b" ] && codesign --force --deep --sign - "$b" && codesign --verify --deep --strict "$b" && echo "signed $b"
           done
+      - name: Build macOS installer (.pkg in .dmg)
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/make_installer.sh build/NATCOM_artefacts/Release dist-mac
+      - name: Upload macOS installer
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NATCOM-Data-Degrader-macOS-installer
+          path: dist-mac/NATCOM-Data-Degrader-macOS.dmg
       - name: Collect
         shell: bash
         run: |

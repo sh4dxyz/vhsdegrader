@@ -1,0 +1,23 @@
+INSTALLATION (macOS) - aucun Terminal necessaire
+================================================
+1. Faites un CLIC DROIT sur "NATCOM Data Degrader.pkg" puis choisissez "Ouvrir",
+   puis encore "Ouvrir" dans la fenetre d'avertissement.
+
+   Si macOS refuse (macOS 15 Sequoia et plus recent) :
+   - double-cliquez sur le .pkg, fermez le message,
+   - ouvrez Reglages Systeme > Confidentialite et securite,
+   - descendez jusqu'a "NATCOM Data Degrader.pkg a ete bloque" et cliquez sur "Ouvrir quand meme",
+   - confirmez avec votre mot de passe / Touch ID.
+
+2. Suivez l'installeur (Continuer > Installer).
+3. Relancez votre DAW et rescannez les plugins.
+
+Cet avertissement n'apparait qu'une seule fois : le plugin n'est pas signe avec un compte
+Apple Developer payant, ce qui est normal pour un logiciel independant.
+
+INSTALLATION (macOS) - no Terminal needed
+=========================================
+1. RIGHT-CLICK "NATCOM Data Degrader.pkg" > "Open", then "Open" again.
+   On macOS 15 Sequoia or newer: double-click it, dismiss the message, then go to
+   System Settings > Privacy & Security > "Open Anyway".
+2. Follow the installer. 3. Restart your DAW and rescan plugins.
