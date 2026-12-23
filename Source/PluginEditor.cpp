@@ -44,8 +44,22 @@ void NatcomContent::drawText (Graphics& g, const String& t, float x, float y, fl
 // must stay sharp or move (lettering, LEDs, knobs, keys, fader) is drawn in vector on top, at the mock-up's positions.
 static const Colour kInk (0xff111217);
 
+// Two skins: VAPOR GRID has its own pink case, every other palette uses the brushed-metal one (until they get theirs)
+static bool isPinkSkin (const NatcomProcessor& proc) { return proc.paletteIndex.load() == 0; }
+
 // The screen content is laid out in its own coordinates and squeezed a little vertically into the glass of the case
-static const AffineTransform kScreenT = AffineTransform (1.0f, 0.0f, 0.0f, 0.0f, 0.969f, 66.0f * 0.031f);
+static AffineTransform screenTransform (bool pink)
+{
+    const float sy = pink ? 0.945f : 0.969f;
+    return AffineTransform (1.0f, 0.0f, 0.0f, 0.0f, sy, 66.0f * (1.0f - sy));
+}
+
+// pink skin: positions are given in pixels of its mock-up (design/vapor-grid.png)
+static Point<float> vp (float x, float y) { return { x * (1000.0f / 1558.0f), y * (648.0f / 1009.0f) }; }
+static Rectangle<float> vr (float x, float y, float w, float h) { return { vp (x, y), vp (x + w, y + h) }; }
+static const Point<float> kPinkOrderCentre (vp (1007.5f, 896.5f));
+static const Point<float> kPinkOrderDot[] = { vp (976.0f, 914.0f), vp (975.0f, 882.5f), vp (991.5f, 861.5f), vp (1021.5f, 861.0f), vp (1039.0f, 882.5f), vp (1037.0f, 914.0f) };
+static const Colour kPinkInk (0xff1a0a14);
 
 // knobs: centre of each labelled dot of ORDER; the pointer and the lit dot both come from this table
 static const Point<float> kOrderCentre (643.6f, 580.6f);
@@ -243,8 +257,11 @@ void NatcomContent::paint (Graphics& g)
     // the static layer is cached at the physical resolution it is shown at (window size x Retina factor), so it is never resampled
     const float px = jlimit (1.0f, 6.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     const int bw = roundToInt ((float) W * px), bh = roundToInt ((float) H * px);
-    if (bg.isNull() || bg.getWidth() != bw || bg.getHeight() != bh)
+    const int skin = isPinkSkin (proc) ? 1 : 0;
+    if (bg.isNull() || bg.getWidth() != bw || bg.getHeight() != bh || skin != bgSkin)
     {
+        bgSkin = skin;
+        layoutHardware();
         bg = Image (Image::ARGB, bw, bh, true);
         Graphics gi (bg);
         gi.addTransform (AffineTransform::scale ((float) bw / (float) W, (float) bh / (float) H));
@@ -254,7 +271,7 @@ void NatcomContent::paint (Graphics& g)
     g.drawImage (bg, getLocalBounds().toFloat());
     {
         Graphics::ScopedSaveState screenState (g);
-        g.addTransform (kScreenT);
+        g.addTransform (screenTransform (isPinkSkin (proc)));
         paintScreen (g, px);
     }
     paintHardware (g);
@@ -276,7 +293,7 @@ void NatcomContent::paintScreen (Graphics& g, float px)
             Graphics ig (img);
             ig.addTransform (AffineTransform::translation ((float) -R.getX(), (float) -R.getY()).scaled ((float) res));
             ig.setImageResamplingQuality (Graphics::highResamplingQuality);
-            ig.drawImageTransformed (bg, AffineTransform::scale ((float) W / (float) bg.getWidth(), (float) H / (float) bg.getHeight()).followedBy (kScreenT.inverted()));
+            ig.drawImageTransformed (bg, AffineTransform::scale ((float) W / (float) bg.getWidth(), (float) H / (float) bg.getHeight()).followedBy (screenTransform (isPinkSkin (proc)).inverted()));
             paintScope (ig); paintScopeOverlay (ig);
         }
         const float prog = 1.0f - (float) crtFrames / 22.0f, bandY = (float) R.getY() - 30.0f + prog * ((float) R.getHeight() + 60.0f);
@@ -317,19 +334,6 @@ void NatcomContent::paintScreen (Graphics& g, float px)
     paintOutput (g);
 }
 
-// soft drop shadow helper
-static void softShadow (Graphics& g, const Path& p, float radius, Point<int> off, float alpha)
-{
-    DropShadow (Colours::black.withAlpha (alpha), (int) radius, off).drawForPath (g, p);
-}
-
-// plastic edge: light on the top-left, dark on the bottom-right
-static void bevelStroke (Graphics& g, Rectangle<float> r, float corner, float width, float hi, float lo)
-{
-    ColourGradient gr (Colours::white.withAlpha (hi), r.getX(), r.getY(), Colours::black.withAlpha (lo), r.getRight(), r.getBottom(), false);
-    gr.addColour (0.5, Colours::transparentBlack);
-    g.setGradientFill (gr); g.drawRoundedRectangle (r, corner, width);
-}
 
 // engraved case lettering: capital height and letter advance are given, so labels match the design whatever the font metrics
 void NatcomContent::engrave (Graphics& g, const String& t, float cx, float cy, float capH, float advance, Colour c)
@@ -422,12 +426,23 @@ void NatcomContent::paintStatic (Graphics& g)
 {
     const auto& P = pal();
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (ImageCache::getFromMemory (BinaryData::chassis_jpg, BinaryData::chassis_jpgSize), Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
-    paintHeader (g);
-    paintPlate (g);
-    g.setColour (col (P.screen)); g.fillRoundedRectangle (43.0f, 66.0f, 914.0f, 435.5f, 9.0f);
+    const bool pink = isPinkSkin (proc);
+    const auto whole = Rectangle<float> (0.0f, 0.0f, (float) W, (float) H);
+    if (pink)
+    {
+        g.drawImage (ImageCache::getFromMemory (BinaryData::chassis_vapor_jpg, BinaryData::chassis_vapor_jpgSize), whole);
+        paintPinkLettering (g);
+        g.setColour (col (P.screen)); g.fillRoundedRectangle (42.5f, 66.0f, 914.0f, 425.0f, 9.0f);
+    }
+    else
+    {
+        g.drawImage (ImageCache::getFromMemory (BinaryData::chassis_jpg, BinaryData::chassis_jpgSize), whole);
+        paintHeader (g);
+        paintPlate (g);
+        g.setColour (col (P.screen)); g.fillRoundedRectangle (43.0f, 66.0f, 914.0f, 435.5f, 9.0f);
+    }
     g.saveState();
-    g.addTransform (kScreenT);
+    g.addTransform (screenTransform (isPinkSkin (proc)));
     {   // faint reflection on the glass
         ColourGradient refl (Colours::white.withAlpha (0.04f), 44.0f, 66.0f, Colours::transparentWhite, 560.0f, 330.0f, false);
         g.setGradientFill (refl); g.fillRoundedRectangle (44, 66, 912, 446, 8);
@@ -454,6 +469,162 @@ void NatcomContent::paintStatic (Graphics& g)
     drawText (g, "IN GAIN", 706, 327, 10.5f, dim); drawText (g, "OUT GAIN", 706, 345, 10.5f, dim); drawText (g, "CONCEAL", 706, 413, 10.5f, dim);
     drawText (g, "FREEZE", 706, 436, 10.5f, dim); drawText (g, "DUBS", 706, 456, 10.5f, dim); drawText (g, "TONE", 706, 476, 10.5f, dim); drawText (g, "WIDTH", 706, 496, 10.5f, dim);
     g.restoreState();
+}
+
+// soft drop shadow helper
+static void softShadow (Graphics& g, const Path& p, float radius, Point<int> off, float alpha)
+{
+    DropShadow (Colours::black.withAlpha (alpha), (int) radius, off).drawForPath (g, p);
+}
+
+// pink skin: its art already holds the frames, dots, keys and knobs; only the lettering is printed here, in vector
+void NatcomContent::paintPinkLettering (Graphics& g)
+{
+    auto put = [&] (const String& t, float x, float y, float capH, float adv) { const auto c = vp (x, y); engrave (g, t, c.x, c.y, capH, adv, kPinkInk); };
+    put ("MODEM", 1140.0f, 42.0f, 8.6f, 6.6f);
+    put ("LINK", 1233.0f, 42.0f, 8.6f, 6.5f); put ("ERR", 1309.5f, 42.0f, 8.6f, 6.5f); put ("CRC", 1386.5f, 42.0f, 8.6f, 6.5f); put ("LOSS", 1466.0f, 42.0f, 8.6f, 6.5f);
+    put ("LINE CONTROL", 149.5f, 817.5f, 8.4f, 6.6f); put ("DEGRADATION", 433.0f, 810.5f, 8.4f, 6.6f); put ("CONSTELLATION", 832.0f, 810.5f, 8.4f, 6.6f);
+    put ("CONNECTION", 1215.5f, 816.5f, 8.4f, 6.6f); put ("MIX", 1452.5f, 816.5f, 8.4f, 6.6f);
+    put ("NOISE", 363.0f, 840.0f, 7.6f, 5.4f); put ("BIT ERR", 489.5f, 840.0f, 7.6f, 5.4f); put ("SNAP", 651.0f, 840.0f, 7.6f, 5.4f);
+    put ("BAUD", 765.5f, 840.0f, 7.6f, 5.4f); put ("ROTATE", 886.0f, 839.5f, 7.6f, 5.4f);
+    const std::pair<const char*, float> legends[] = { { "0", 326.0f }, { "100%", 392.0f }, { "0", 454.5f }, { "100%", 520.5f }, { "0", 614.5f }, { "100%", 678.5f },
+        { "LO", 734.0f }, { "HI", 796.0f }, { "-", 854.0f }, { "+", 917.0f }, { "ORDER", 1005.5f }, { "LOST", 1117.5f }, { "CLEAN", 1312.5f }, { "DRY", 1409.0f }, { "WET", 1495.5f } };
+    for (const auto& l : legends) put (l.first, l.second, 948.0f, 8.6f, 6.6f);
+    put ("4", 959.5f, 920.0f, 6.8f, 4.9f); put ("8PSK", 954.5f, 879.5f, 6.8f, 4.9f); put ("16", 983.5f, 848.0f, 6.8f, 4.9f);
+    put ("32X", 1029.5f, 848.0f, 6.8f, 4.9f); put ("64", 1058.0f, 879.5f, 6.8f, 4.9f); put ("256", 1055.5f, 920.0f, 6.8f, 4.9f);
+    // the dot lit in the art goes dark, the selected one is lit live
+    g.setColour (Colour (0xff24101c));
+    for (const auto& d : kPinkOrderDot) g.fillEllipse (d.x - 2.7f, d.y - 2.7f, 5.4f, 5.4f);
+}
+
+// positions of the case controls in the current skin
+void NatcomContent::layoutHardware()
+{
+    const bool pink = isPinkSkin (proc);
+    for (auto& w : widgets)
+    {
+        if (w.kind == Kind::HwButton && ! w.cell)
+        {
+            const int i = w.prm->paramID == ids::bypass ? 0 : w.prm->paramID == ids::drop ? 1 : 2;
+            const float pinkX[] = { 26.0f, 112.0f, 197.0f };
+            w.r = pink ? vr (pinkX[i], 846.0f, 79.0f, 86.0f) : Rectangle<float> (15.6f + 54.1f * (float) i, 554.0f, 49.4f, 49.4f);
+        }
+        else if (w.kind == Kind::Knob)
+        {
+            // grey centre and radius, pink centre (pixels) and radius
+            struct K { const String& id; float x, y, r, px, py, pr; };
+            const K ks[] = { { ids::noise, 231.4f, 580.2f, 21.2f, 362.5f, 897.5f, 24.0f }, { ids::biterr, 313.6f, 580.2f, 21.2f, 489.5f, 897.5f, 24.0f },
+                             { ids::snap, 416.2f, 580.2f, 21.2f, 649.5f, 895.5f, 24.0f }, { ids::baud, 491.4f, 580.2f, 21.2f, 765.0f, 895.5f, 24.0f },
+                             { ids::rotate, 567.0f, 580.2f, 21.2f, 888.0f, 893.5f, 24.0f }, { ids::order, kOrderCentre.x, kOrderCentre.y, 15.8f, 1007.5f, 896.5f, 17.0f },
+                             { ids::mix, 932.0f, 580.4f, 26.4f, 1454.5f, 899.5f, 30.0f } };
+            for (const auto& k : ks)
+                if (w.prm->paramID == k.id)
+                {
+                    const Point<float> c = pink ? vp (k.px, k.py) : Point<float> (k.x, k.y);
+                    const float rad = pink ? k.pr : k.r;
+                    w.track = { c.x, c.y, rad, 0.0f };
+                    w.r = { c.x - rad - 6.0f, c.y - rad - 6.0f, (rad + 6.0f) * 2.0f, (rad + 6.0f) * 2.0f };
+                }
+        }
+        else if (w.kind == Kind::Fader)
+        {
+            w.r = pink ? vr (1101.0f, 879.0f, 222.0f, 47.0f) : Rectangle<float> (706.0f, 567.0f, 145.0f, 34.0f);
+            w.track = pink ? vr (1119.0f, 900.0f, 186.0f, 0.0f) : Rectangle<float> (716.5f, 582.0f, 123.6f, 0.0f);
+        }
+        else if (w.kind == Kind::Toggle && w.index == 1)
+            w.r = pink ? vr (734.0f, 799.0f, 24.0f, 24.0f) : Rectangle<float> (469.0f, 525.2f, 15.0f, 15.0f);
+    }
+}
+
+// square lamp of the pink skin: the black bezel is in the art
+static void pinkLed (Graphics& g, Rectangle<float> r, bool on)
+{
+    const Colour c (0xffff72dc);
+    g.setColour (on ? c : Colour (0xff35132c)); g.fillRoundedRectangle (r, 1.0f);
+    if (on) { g.setColour (c.withAlpha (0.35f)); g.fillRoundedRectangle (r.expanded (2.0f), 2.5f); g.setColour (Colour (0xffffd6f4)); g.fillRect (r.reduced (r.getWidth() * 0.22f)); }
+}
+
+// radial pointer from a knob's axis
+static void knobPointer (Graphics& g, Point<float> c, float a, float from, float to, float width, Colour colour, float glow)
+{
+    Path ptr; ptr.startNewSubPath (c.x + std::sin (a) * from, c.y - std::cos (a) * from); ptr.lineTo (c.x + std::sin (a) * to, c.y - std::cos (a) * to);
+    if (glow > 0.0f) { g.setColour (colour.withAlpha (glow)); g.strokePath (ptr, PathStrokeType (width * 2.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
+    g.setColour (colour); g.strokePath (ptr, PathStrokeType (width, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+void NatcomContent::paintPinkHardware (Graphics& g)
+{
+    const auto& tele = proc.engine.tele;
+    for (const auto& w : widgets)
+    {
+        if (w.kind == Kind::Knob)
+        {
+            const Point<float> c (w.track.getX(), w.track.getY());
+            const int idx = w.stepped ? jlimit (0, 5, indexOf (w.prm)) : 0;
+            const float a = w.stepped ? std::atan2 (kPinkOrderDot[idx].x - c.x, c.y - kPinkOrderDot[idx].y) : -kSweep + w.prm->getValue() * kSweep * 2.0f;
+            const float cap = w.track.getWidth() * (w.prm->paramID == ids::mix ? 0.76f : 0.72f);
+            const bool isMix = w.prm->paramID == ids::mix;
+            knobPointer (g, c, a, cap * 0.36f, cap * 0.93f, isMix ? 2.4f : 1.8f, Colour (isMix ? 0xffff6fd8u : 0xffffa8e8u), isMix ? 0.35f : 0.22f);
+            if (w.stepped)
+            {
+                const auto d = kPinkOrderDot[idx];
+                g.setColour (Colour (0x66ff3fc0)); g.fillEllipse (d.x - 4.4f, d.y - 4.4f, 8.8f, 8.8f);
+                g.setColour (Colour (0xfff01fa8)); g.fillEllipse (d.x - 2.7f, d.y - 2.7f, 5.4f, 5.4f);
+            }
+        }
+        else if (w.kind == Kind::Toggle && w.index == 1) pinkLed (g, w.r.reduced (3.0f), w.prm->getValue() > 0.5f);
+        else if (w.kind == Kind::HwButton && ! w.cell)
+        {
+            const bool on = w.prm->getValue() > 0.5f;
+            const auto r = w.r;
+            const float dy = on ? 1.3f : 0.0f;
+            if (on)
+            {   // pressed: the cap sinks into its well and falls into shadow
+                const auto cap = r.reduced (3.6f);
+                g.setColour (Colour (0xff1a0614).withAlpha (0.26f)); g.fillRoundedRectangle (cap, 4.0f);
+                ColourGradient sh (Colours::black.withAlpha (0.45f), cap.getX(), cap.getY(), Colours::transparentBlack, cap.getX(), cap.getY() + 9.0f, false);
+                g.setGradientFill (sh); g.fillRoundedRectangle (cap, 4.0f);
+            }
+            const int i = w.prm->paramID == ids::bypass ? 0 : w.prm->paramID == ids::drop ? 1 : 2;
+            const float ledX[] = { 79.5f, 164.5f, 249.5f };
+            pinkLed (g, vr (ledX[i], 862.5f, 10.0f, 10.0f), on);
+            const float cx = r.getCentreX();
+            if (i == 2)
+            {
+                engrave (g, "HOLD", cx, vp (0.0f, 891.0f).y + dy, 7.8f, 5.6f, kPinkInk);
+                engrave (g, "LINE", cx, vp (0.0f, 905.0f).y + dy, 7.8f, 5.6f, kPinkInk);
+            }
+            else engrave (g, w.label, cx, vp (0.0f, 896.0f).y + dy, 7.8f, 5.6f, kPinkInk);
+        }
+        else if (w.kind == Kind::Fader)
+        {
+            const float v = w.prm->getValue();
+            const uint32_t lampCol[] = { 0xffff2aa6, 0xffff55c4, 0xffffeaf8, 0xffffd8f4, 0xffee86da, 0xffd596de, 0xffbd9ada, 0xffb090d4, 0xffa888ce, 0xffa080c8 };
+            for (int i = 0; i < 10; ++i)
+            {
+                const auto cell = vr (1110.0f + 21.1f * (float) i, 850.0f, 18.0f, 16.0f);
+                const bool lit = v >= ((float) i + 0.5f) / 10.0f;
+                const Colour c (lampCol[i]);
+                if (lit) { g.setColour (c.withAlpha (0.30f)); g.fillRoundedRectangle (cell.expanded (1.3f), 2.0f); }
+                ColourGradient lamp (lit ? c.brighter (0.15f) : Colour (0xff342d38), cell.getX(), cell.getY(), lit ? c.darker (0.10f) : Colour (0xff231e27), cell.getX(), cell.getBottom(), false);
+                g.setGradientFill (lamp); g.fillRoundedRectangle (cell, 1.0f);
+            }
+            const float cx = w.track.getX() + v * w.track.getWidth();
+            const auto size = vr (0.0f, 879.0f, 31.0f, 47.0f);
+            const auto cap = size.withX (cx - size.getWidth() * 0.5f);
+            { Path p; p.addRoundedRectangle (cap, 2.5f); softShadow (g, p, 9.0f, { 0, 6 }, 0.55f); }
+            Graphics::ScopedSaveState clip (g);
+            Path round; round.addRoundedRectangle (cap, 2.5f); g.reduceClipRegion (round);
+            g.setOpacity (1.0f);
+            g.drawImage (ImageCache::getFromMemory (BinaryData::vapor_cap_png, BinaryData::vapor_cap_pngSize), cap);
+        }
+    }
+    const int state = tele.state.load(); const bool online = state == natcom::kOnline;
+    pinkLed (g, vr (1188.0f, 33.0f, 17.0f, 17.0f), online);
+    pinkLed (g, vr (1270.0f, 33.0f, 17.0f, 17.0f), tele.errFlash.load() > 0);
+    pinkLed (g, vr (1346.0f, 33.0f, 17.0f, 17.0f), tele.stallFlash.load() > 0 || state == natcom::kLost);
+    pinkLed (g, vr (1421.0f, 33.0f, 17.0f, 17.0f), ! online);
+    if (hoverText.isNotEmpty()) engrave (g, hoverText.toUpperCase(), 500.0f, 504.0f, 7.4f, 5.4f, kPinkInk);
 }
 
 // everything printed on the lower control plate: frame, dividers, titles, knob dots and legends
@@ -1142,6 +1313,7 @@ void NatcomContent::paintHardware (Graphics& g)
 {
     const auto& pl = pal();
     const auto& tele = proc.engine.tele;
+    if (isPinkSkin (proc)) { paintPinkHardware (g); return; }
     for (const auto& w : widgets)
     {
         if (w.kind == Kind::Knob) paintKnob (g, w);
@@ -1362,7 +1534,7 @@ void NatcomContent::stepSpeed (int dir)
 
 NatcomContent::Widget* NatcomContent::hit (Point<float> pt)
 {
-    const auto p = pt.y < 508.0f ? pt.transformedBy (kScreenT.inverted()) : pt;   // the screen is drawn through kScreenT
+    const auto p = pt.y < 505.0f ? pt.transformedBy (screenTransform (isPinkSkin (proc)).inverted()) : pt;   // the screen is drawn through screenTransform()
     for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) if (it->r.contains (p)) return &*it;
     return nullptr;
 }
@@ -1439,7 +1611,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             const int classic = cats.indexOf ("CLASSIC");   // CLASSIC first, then DRUMS, VOCALS ...
             if (classic >= 0) m.addSubMenu (cats[classic], subs[(size_t) classic]);
             for (int c = 0; c < cats.size(); ++c) if (c != classic) m.addSubMenu (cats[c], subs[(size_t) c]);
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (kScreenT).toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (screenTransform (isPinkSkin (proc))).toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
             break;
         }
         case Kind::Gear:
@@ -1447,7 +1619,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             PopupMenu m; m.addSectionHeader ("NATCOM DATA DEGRADER");
             m.addItem (1, "Window 75%"); m.addItem (2, "Window 100%"); m.addItem (3, "Window 125%"); m.addItem (4, "Window 150%"); m.addItem (5, "Window 200%"); m.addSeparator();
             for (int i = 0; i < kNumPalettes; ++i) m.addItem (10 + i, String ("Palette: ") + kPalettes[i].name, true, i == proc.paletteIndex.load());
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (kScreenT).toNearestInt())), [this] (int r)
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (screenTransform (isPinkSkin (proc))).toNearestInt())), [this] (int r)
             {
                 static const float sc[] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
                 if (r >= 1 && r <= 5 && onScaleRequested) onScaleRequested (sc[r - 1]);

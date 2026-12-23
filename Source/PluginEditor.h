@@ -64,6 +64,9 @@ private:
     void paintStatic (juce::Graphics&);
     void paintPlate (juce::Graphics&);
     void paintScreen (juce::Graphics&, float pixelScale);
+    void paintPinkLettering (juce::Graphics&);
+    void paintPinkHardware (juce::Graphics&);
+    void layoutHardware();
     void engrave (juce::Graphics&, const juce::String&, float cx, float cy, float capH, float advance, juce::Colour);
     void paintHeader (juce::Graphics&);
     void paintPanelFrame (juce::Graphics&, juce::Rectangle<float>, const juce::String& title);
@@ -97,6 +100,7 @@ private:
     NatcomProcessor& proc;
     std::vector<Widget> widgets;
     juce::Image bg;
+    int bgSkin = -1;
     juce::Typeface::Ptr typeface, caseTypeface;   // screen text (VT323) / engravings on the case (Share Tech Mono)
     Widget* active = nullptr;
     juce::Point<float> dragStart; float dragStartNorm = 0.0f;
