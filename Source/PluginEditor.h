@@ -62,7 +62,9 @@ private:
 
     // painting
     void paintStatic (juce::Graphics&);
-    void paintChassis (juce::Graphics&);
+    void paintPlate (juce::Graphics&);
+    void paintScreen (juce::Graphics&, float pixelScale);
+    void engrave (juce::Graphics&, const juce::String&, float cx, float cy, float capH, float advance, juce::Colour);
     void paintHeader (juce::Graphics&);
     void paintPanelFrame (juce::Graphics&, juce::Rectangle<float>, const juce::String& title);
     void paintWidgets (juce::Graphics&);

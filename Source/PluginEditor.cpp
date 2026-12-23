@@ -40,6 +40,19 @@ void NatcomContent::drawText (Graphics& g, const String& t, float x, float y, fl
     if (bold) g.drawText (t, r.translated (0.4f, 0.0f), j, false);
 }
 
+// The case is the metal of the final interface design (Assets/chassis.jpg, built by tools/make_chassis.py). Everything on it that
+// must stay sharp or move (lettering, LEDs, knobs, keys, fader) is drawn in vector on top, at the mock-up's positions.
+static const Colour kInk (0xff111217);
+
+// The screen content is laid out in its own coordinates and squeezed a little vertically into the glass of the case
+static const AffineTransform kScreenT = AffineTransform (1.0f, 0.0f, 0.0f, 0.0f, 0.969f, 66.0f * 0.031f);
+
+// knobs: centre of each labelled dot of ORDER; the pointer and the lit dot both come from this table
+static const Point<float> kOrderCentre (643.6f, 580.6f);
+static const Point<float> kOrderDot[] = { { 624.4f, 590.6f }, { 624.4f, 572.2f }, { 634.0f, 559.2f }, { 653.2f, 559.2f }, { 662.8f, 572.2f }, { 662.8f, 590.6f } };
+// sweep of the other knobs: +-135 degrees from the top, the same as the printed dots
+static constexpr float kSweep = 2.3562f;
+
 //==============================================================================
 NatcomContent::NatcomContent (NatcomProcessor& p) : proc (p)
 {
@@ -98,9 +111,6 @@ void NatcomContent::addToggle (const String& id, const String& label, float x, f
 
 // The lower control plate is as wide as the screen housing above it (x 20..980); everything on it is laid out for the old 8..992 plate,
 // so its x positions are remapped into the new width (positions only: sizes stay the same).
-static inline float bx (float x) { return 20.0f + (x - 8.0f) * (960.0f / 984.0f); }
-static inline float bxr (float x, float w) { return bx (x + 0.5f * w) - 0.5f * w; }   // left edge of a w-wide item centred where it used to be
-
 void NatcomContent::addKnob (const String& id, const String& label, const String& lo, const String& hi, float cx, float cy, float rad, bool stepped)
 {
     Widget wd; wd.kind = Kind::Knob; wd.prm = P (id); wd.label = label; wd.minLabel = lo; wd.maxLabel = hi; wd.stepped = stepped;
@@ -211,33 +221,49 @@ void NatcomContent::build()
     addStripe (ids::freeze, 760, 436, 124); addStripe (ids::dubs, 760, 456, 124); addStripe (ids::tone, 760, 476, 124); addStripe (ids::width, 760, 496, 124);
 
     // ---- hardware
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::bypass); w.label = "BYPASS"; w.r = { bxr (24, 46), 575, 46, 44 }; widgets.push_back (w); }
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::drop); w.label = "DROP"; w.latch = false; w.r = { bxr (78, 46), 575, 46, 44 }; widgets.push_back (w); }
-    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::hold); w.label = "HOLD\nLINE"; w.r = { bxr (132, 46), 575, 46, 44 }; widgets.push_back (w); }
-    addKnob (ids::noise, "NOISE", "0", "100%", bx (228), 597, 22);
-    addKnob (ids::biterr, "BIT ERR", "0", "100%", bx (312), 597, 22);
-    addKnob (ids::snap, "SNAP", "0", "100%", bx (415), 597, 22);
-    addKnob (ids::baud, "BAUD", "LO", "HI", bx (491), 597, 22);
-    addKnob (ids::rotate, "ROTATE", "-", "+", bx (567), 597, 22);
-    addKnob (ids::order, "ORDER", "", "", bx (644), 596, 16, true);
-    { Widget w; w.kind = Kind::Fader; w.prm = P (ids::connection); w.r = { bxr (706, 150), 588, 150, 20 }; w.track = { bxr (706, 150) + 6.0f, 597, 138, 0 }; widgets.push_back (w); }
-    addKnob (ids::mix, "", "DRY", "WET", bx (932), 596, 25);
-    { Widget w; w.kind = Kind::Toggle; w.prm = P (ids::qamany); w.label = ""; w.r = { bxr (466, 14), 543, 14, 14 }; w.index = 1; widgets.push_back (w); }
+    // lower plate and MIX, at the positions of the interface design
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::bypass); w.label = "BYPASS"; w.r = { 15.6f, 554.0f, 49.4f, 49.4f }; widgets.push_back (w); }
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::drop); w.label = "DROP"; w.latch = false; w.r = { 69.6f, 554.0f, 49.4f, 49.4f }; widgets.push_back (w); }
+    { Widget w; w.kind = Kind::HwButton; w.prm = P (ids::hold); w.label = "HOLD\nLINE"; w.r = { 123.8f, 554.0f, 49.4f, 49.4f }; widgets.push_back (w); }
+    addKnob (ids::noise, "NOISE", "0", "100%", 231.4f, 580.2f, 21.2f);
+    addKnob (ids::biterr, "BIT ERR", "0", "100%", 313.6f, 580.2f, 21.2f);
+    addKnob (ids::snap, "SNAP", "0", "100%", 416.2f, 580.2f, 21.2f);
+    addKnob (ids::baud, "BAUD", "LO", "HI", 491.4f, 580.2f, 21.2f);
+    addKnob (ids::rotate, "ROTATE", "-", "+", 567.0f, 580.2f, 21.2f);
+    addKnob (ids::order, "ORDER", "", "", kOrderCentre.x, kOrderCentre.y, 15.8f, true);
+    { Widget w; w.kind = Kind::Fader; w.prm = P (ids::connection); w.r = { 706.0f, 567.0f, 145.0f, 34.0f }; w.track = { 716.5f, 582.0f, 123.6f, 0.0f }; widgets.push_back (w); }
+    addKnob (ids::mix, "", "DRY", "WET", 932.0f, 580.4f, 26.4f);
+    { Widget w; w.kind = Kind::Toggle; w.prm = P (ids::qamany); w.label = ""; w.r = { 469.0f, 525.2f, 15.0f, 15.0f }; w.index = 1; widgets.push_back (w); }
 }
 
 //==============================================================================
 // Painting
 void NatcomContent::paint (Graphics& g)
 {
-    if (bg.isNull() || bg.getWidth() != W * 2)
+    // the static layer is cached at the physical resolution it is shown at (window size x Retina factor), so it is never resampled
+    const float px = jlimit (1.0f, 6.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const int bw = roundToInt ((float) W * px), bh = roundToInt ((float) H * px);
+    if (bg.isNull() || bg.getWidth() != bw || bg.getHeight() != bh)
     {
-        bg = Image (Image::ARGB, W * 2, H * 2, true);
+        bg = Image (Image::ARGB, bw, bh, true);
         Graphics gi (bg);
-        gi.addTransform (AffineTransform::scale (2.0f));
+        gi.addTransform (AffineTransform::scale ((float) bw / (float) W, (float) bh / (float) H));
         paintStatic (gi);
     }
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.drawImage (bg, getLocalBounds().toFloat());
+    {
+        Graphics::ScopedSaveState screenState (g);
+        g.addTransform (kScreenT);
+        paintScreen (g, px);
+    }
+    paintHardware (g);
+    paintTooltip (g);
+}
+
+void NatcomContent::paintScreen (Graphics& g, float px)
+{
+    const int res = jlimit (2, 6, (int) std::ceil (px));
     paintWidgets (g);
     // the CH1 screen picks up interference as the line degrades (like the original): row jitter, grain, the odd tear line
     const float glitchAmt = std::pow (jlimit (0.0f, 1.0f, (0.85f - realOf (P (ids::connection))) / 0.85f), 1.3f) * (P (ids::bypass)->getValue() > 0.5f ? 0.0f : 1.0f);
@@ -245,12 +271,12 @@ void NatcomContent::paint (Graphics& g)
     {   // CRT wave (seen on the original when a retrain starts): a band sweeps CH1 from top to bottom, shifting the lines sideways with a ghost
         paintScope (g); paintScopeOverlay (g);              // title and tab row stay untouched; only the screen below them is disturbed
         const Rectangle<int> R (400, 136, 300, 208);
-        Image img (Image::ARGB, R.getWidth() * 2, R.getHeight() * 2, true);
+        Image img (Image::ARGB, R.getWidth() * res, R.getHeight() * res, true);
         {
             Graphics ig (img);
-            ig.addTransform (AffineTransform::translation ((float) -R.getX(), (float) -R.getY()).scaled (2.0f));
+            ig.addTransform (AffineTransform::translation ((float) -R.getX(), (float) -R.getY()).scaled ((float) res));
             ig.setImageResamplingQuality (Graphics::highResamplingQuality);
-            ig.drawImage (bg, Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
+            ig.drawImageTransformed (bg, AffineTransform::scale ((float) W / (float) bg.getWidth(), (float) H / (float) bg.getHeight()).followedBy (kScreenT.inverted()));
             paintScope (ig); paintScopeOverlay (ig);
         }
         const float prog = 1.0f - (float) crtFrames / 22.0f, bandY = (float) R.getY() - 30.0f + prog * ((float) R.getHeight() + 60.0f);
@@ -264,8 +290,8 @@ void NatcomContent::paint (Graphics& g)
                 if ((float) (hsh & 1023u) / 1023.0f < glitchAmt * 0.07f) off += (int) ((hsh >> 10) % 7u) - 3;
             }
             g.setOpacity (1.0f);
-            g.drawImage (img, R.getX() + off, (int) yy, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4);
-            if (env > 0.15f) { g.setOpacity (0.35f * env); g.drawImage (img, R.getX() + off + 4, (int) yy + 2, R.getWidth(), 2, 0, y * 2, R.getWidth() * 2, 4); }
+            g.drawImage (img, R.getX() + off, (int) yy, R.getWidth(), 2, 0, y * res, R.getWidth() * res, 2 * res);
+            if (env > 0.15f) { g.setOpacity (0.35f * env); g.drawImage (img, R.getX() + off + 4, (int) yy + 2, R.getWidth(), 2, 0, y * res, R.getWidth() * res, 2 * res); }
         }
         g.setOpacity (1.0f);
         if (crtFrames > 0) { g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect ((float) R.getX(), bandY - 2.0f, (float) R.getWidth(), 3.0f); }   // bright scan line
@@ -289,8 +315,6 @@ void NatcomContent::paint (Graphics& g)
     paintModem (g);
     paintCodec (g);
     paintOutput (g);
-    paintHardware (g);
-    paintTooltip (g);
 }
 
 // soft drop shadow helper
@@ -307,118 +331,76 @@ static void bevelStroke (Graphics& g, Rectangle<float> r, float corner, float wi
     g.setGradientFill (gr); g.drawRoundedRectangle (r, corner, width);
 }
 
-void NatcomContent::paintChassis (Graphics& g)
+// engraved case lettering: capital height and letter advance are given, so labels match the design whatever the font metrics
+void NatcomContent::engrave (Graphics& g, const String& t, float cx, float cy, float capH, float advance, Colour c)
 {
-    const auto b = getLocalBounds().toFloat();
-    // ---- main body: thick moulded plastic shell
-    {
-        Path body; body.addRoundedRectangle (b.reduced (1.0f), 26.0f);
-        softShadow (g, body, 6.0f, { 0, 2 }, 0.45f);
-        ColourGradient bodyG (Colour (0xffe3dcea), 0, 0, Colour (0xffb4a9c4), 0, (float) H, false);
-        bodyG.addColour (0.18, Colour (0xffd9d1e3)); bodyG.addColour (0.62, Colour (0xffc9bfd6));
-        g.setGradientFill (bodyG); g.fillPath (body);
-        // broad soft light across the top and a darker lower edge (gives the shell volume)
-        ColourGradient sheen (Colours::white.withAlpha (0.28f), 0, 0, Colours::transparentWhite, 0, 80.0f, false);
-        g.setGradientFill (sheen); g.fillPath (body);
-        ColourGradient under (Colours::transparentBlack, 0, (float) H - 120.0f, Colours::black.withAlpha (0.22f), 0, (float) H, false);
-        g.setGradientFill (under); g.fillPath (body);
-    }
-    // ---- grain, speckles and fine scratches (aged plastic)
-    {
-        Random rnd (1337);
-        for (int i = 0; i < 9000; ++i)
-        {
-            const float x = rnd.nextFloat() * W, y = rnd.nextFloat() * H;
-            g.setColour ((rnd.nextBool() ? Colours::white : Colour (0xff4d4160)).withAlpha (0.04f + 0.08f * rnd.nextFloat()));
-            g.fillRect (x, y, 1.0f + (rnd.nextFloat() < 0.15f ? 1.0f : 0.0f), 1.0f);
-        }
-        for (int i = 0; i < 60; ++i)
-        {
-            const float x = rnd.nextFloat() * W, y = rnd.nextFloat() * H, len = 8.0f + rnd.nextFloat() * 46.0f, ang = rnd.nextFloat() * 6.2832f;
-            g.setColour ((rnd.nextBool() ? Colours::white : Colour (0xff3d3150)).withAlpha (0.05f + 0.07f * rnd.nextFloat()));
-            g.drawLine (x, y, x + std::cos (ang) * len, y + std::sin (ang) * len * 0.35f, 0.6f);
-        }
-    }
-    // ---- outer rim: crisp highlight + dark edge
-    bevelStroke (g, b.reduced (2.0f), 25.0f, 2.2f, 0.85f, 0.35f);
-    g.setColour (Colour (0xff4b4160).withAlpha (0.8f)); g.drawRoundedRectangle (b.reduced (0.6f), 26.0f, 1.2f);
+    const Font f (FontOptions (caseTypeface).withHeight (100.0f));
+    GlyphArrangement ref; ref.addLineOfText (f, "H", 0.0f, 0.0f);
+    Path h; ref.createPath (h);
+    GlyphArrangement ga; ga.addLineOfText (f, t, 0.0f, 0.0f);
+    Path p; ga.createPath (p);
+    const float sx = advance / GlyphArrangement::getStringWidth (f, "0"), sy = capH / h.getBounds().getHeight();
+    p.applyTransform (AffineTransform::scale (sx, sy).translated (cx - advance * (float) t.length() * 0.5f, cy + capH * 0.5f));
+    const PathStrokeType bold (capH * 0.085f);
+    g.setColour (Colours::white.withAlpha (0.22f)); g.fillPath (p, AffineTransform::translation (0.0f, 0.8f));   // light caught by the lower edge
+    g.setColour (c); g.fillPath (p); g.strokePath (p, bold);
+}
 
-    // ---- raised screen housing (thick lip standing proud of the faceplate)
+static void paintWordmark (Graphics& g)
+{
+    const float top = 17.6f, h = 17.8f;
+    Path solid; solid.setUsingNonZeroWinding (false);
+    auto poly = [&] (float x, std::initializer_list<Point<float>> pts)
     {
-        const Rectangle<float> lip (20.0f, 44.0f, 960.0f, 494.0f);
-        Path lipP; lipP.addRoundedRectangle (lip, 24.0f);
-        softShadow (g, lipP, 9.0f, { 0, 4 }, 0.55f);
-        ColourGradient lg (Colour (0xffeae4f0), 0, lip.getY(), Colour (0xffb9aecb), 0, lip.getBottom(), false);
-        lg.addColour (0.5, Colour (0xffd2c9de));
-        g.setGradientFill (lg); g.fillPath (lipP);
-        bevelStroke (g, lip.reduced (1.2f), 23.0f, 2.4f, 0.95f, 0.5f);
-        g.setColour (Colour (0xff463c5a).withAlpha (0.85f)); g.drawRoundedRectangle (lip, 24.0f, 1.2f);
-        // inner shoulder where the lip drops into the well
-        const Rectangle<float> shoulder (30.0f, 54.0f, 940.0f, 474.0f);
-        ColourGradient sg (Colour (0xff6d6280), 0, shoulder.getY(), Colour (0xffe9e3f0), 0, shoulder.getBottom(), false);
-        g.setGradientFill (sg); g.fillRoundedRectangle (shoulder.expanded (1.5f), 16.0f);
-        g.setColour (Colour (0xff1b1424)); g.fillRoundedRectangle (shoulder, 15.0f);
-    }
-    // ---- ribbed grips on both sides
-    for (int i = 0; i < 10; ++i)
+        bool first = true;
+        for (auto q : pts) { if (first) solid.startNewSubPath (x + q.x, top + q.y); else solid.lineTo (x + q.x, top + q.y); first = false; }
+        solid.closeSubPath();
+    };
+    const float nw = 23.0f, aw = 26.4f, tw = 21.6f, mw = 23.2f;
+    poly (127.6f, { { 0, 0 }, { 5.6f, 0 }, { nw - 5.2f, h - 6.0f }, { nw - 5.2f, 0 }, { nw, 0 }, { nw, h }, { nw - 5.6f, h }, { 5.2f, 6.0f }, { 5.2f, h }, { 0, h } });
+    poly (152.0f, { { 0, h }, { aw * 0.5f - 4.2f, 0 }, { aw * 0.5f + 4.2f, 0 }, { aw, h }, { aw - 6.0f, h }, { aw - 7.6f, h - 3.8f }, { 7.6f, h - 3.8f }, { 6.0f, h } });
+    poly (152.0f, { { aw * 0.5f, 4.6f }, { aw - 9.4f, h - 7.6f }, { 9.4f, h - 7.6f } });
+    poly (178.6f, { { 0, 0 }, { tw, 0 }, { tw, 4.3f }, { tw * 0.5f + 2.7f, 4.3f }, { tw * 0.5f + 2.7f, h }, { tw * 0.5f - 2.7f, h }, { tw * 0.5f - 2.7f, 4.3f }, { 0, 4.3f } });
+    poly (248.6f, { { 0, 0 }, { 6.2f, 0 }, { mw * 0.5f, h - 7.4f }, { mw - 6.2f, 0 }, { mw, 0 }, { mw, h }, { mw - 4.8f, h }, { mw - 4.8f, 6.6f },
+                    { mw * 0.5f + 2.2f, h }, { mw * 0.5f - 2.2f, h }, { 4.8f, 6.6f }, { 4.8f, h }, { 0, h } });
+    // C and O: thick rounded-square strokes
+    Path round;
+    const float t = 4.4f, y0 = top + t * 0.5f, y1 = top + h - t * 0.5f;
+    round.startNewSubPath (222.8f, y0); round.lineTo (208.6f, y0); round.quadraticTo (204.4f, y0, 204.4f, y0 + 4.2f);
+    round.lineTo (204.4f, y1 - 4.2f); round.quadraticTo (204.4f, y1, 208.6f, y1); round.lineTo (222.8f, y1);
+    round.addRoundedRectangle (227.4f, y0, 17.6f, y1 - y0, 4.8f);
+    // four-pointed star
+    Path star; const Point<float> c (292.0f, 27.0f); const float rx = 15.6f, ry = 13.2f, k = 2.4f;
+    star.startNewSubPath (c.x, c.y - ry); star.quadraticTo (c.x + k, c.y - k, c.x + rx, c.y); star.quadraticTo (c.x + k, c.y + k, c.x, c.y + ry);
+    star.quadraticTo (c.x - k, c.y + k, c.x - rx, c.y); star.quadraticTo (c.x - k, c.y - k, c.x, c.y - ry); star.closeSubPath();
+    const PathStrokeType thick (t, PathStrokeType::mitered, PathStrokeType::butt);
+    auto draw = [&] (Colour col, float dy)
     {
-        const float y = 255.0f + (float) i * 6.4f;
-        for (int side = 0; side < 2; ++side)
-        {
-            const float x = side == 0 ? 3.0f : (float) W - 17.0f;
-            g.setColour (Colour (0xff4b4160).withAlpha (0.7f)); g.fillRoundedRectangle (x, y, 14.0f, 3.0f, 1.5f);
-            g.setColour (Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (x, y + 3.2f, 14.0f, 1.1f, 0.5f);
-        }
-    }
-    // ---- lower control plate: slightly recessed panel with a machined seam
-    {
-        const Rectangle<float> plate (20.0f, 538.0f, (float) W - 40.0f, (float) H - 546.0f);   // same width as the screen housing above
-        Path pp; pp.addRoundedRectangle (plate, 18.0f);
-        ColourGradient pg (Colour (0xffcfc6dc), 0, plate.getY(), Colour (0xffbdb2cc), 0, plate.getBottom(), false);
-        g.setGradientFill (pg); g.fillPath (pp);
-        // inset edge (shadow on top, light on bottom)
-        ColourGradient ie (Colours::black.withAlpha (0.45f), 0, plate.getY(), Colours::transparentBlack, 0, plate.getY() + 14.0f, false);
-        g.setGradientFill (ie); g.fillPath (pp);
-        g.setColour (Colours::white.withAlpha (0.55f)); g.drawLine (plate.getX() + 16.0f, plate.getBottom() - 0.5f, plate.getRight() - 16.0f, plate.getBottom() - 0.5f, 1.4f);
-        g.setColour (Colour (0xff4b4160).withAlpha (0.55f)); g.drawRoundedRectangle (plate, 18.0f, 1.0f);
-    }
-    // ---- corner screws with slot, bevel and shadow
-    for (auto pt : { Point<float> (17, 17), Point<float> (W - 17.0f, 17), Point<float> (29, H - 17.0f), Point<float> (W - 29.0f, H - 17.0f) })
-    {
-        g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (pt.x - 6.0f, pt.y - 4.6f, 12.0f, 12.0f);
-        ColourGradient sc (Colour (0xfff4f0f8), pt.x - 4.0f, pt.y - 5.0f, Colour (0xff7c7090), pt.x + 5.0f, pt.y + 6.0f, true);
-        g.setGradientFill (sc); g.fillEllipse (pt.x - 5.5f, pt.y - 5.5f, 11.0f, 11.0f);
-        g.setColour (Colour (0xff3b3249)); g.drawEllipse (pt.x - 5.5f, pt.y - 5.5f, 11.0f, 11.0f, 0.9f);
-        g.setColour (Colour (0xff3b3249)); g.drawLine (pt.x - 3.4f, pt.y - 1.2f, pt.x + 3.4f, pt.y + 1.2f, 1.6f);
-        g.setColour (Colours::white.withAlpha (0.6f)); g.drawLine (pt.x - 3.4f, pt.y - 0.2f, pt.x + 3.4f, pt.y + 2.2f, 0.7f);
-    }
+        g.setColour (col);
+        const auto at = AffineTransform::translation (0.0f, dy);
+        g.fillPath (solid, at); g.fillPath (star, at); g.strokePath (round, thick, at);
+    };
+    draw (Colours::white.withAlpha (0.35f), 0.9f);
+    draw (Colour (0xff26282e), 0.0f);
 }
 
 void NatcomContent::paintHeader (Graphics& g)
 {
-    const auto& P = pal();
-    // logo bars
     for (int i = 0; i < 6; ++i)
-    {   // vent slots cut into the case (like the original): dark deep interior, shadowed upper wall, light catching the lower lip
-        const Rectangle<float> sl (44.0f + (float) i * 10.5f, 17.0f, 6.0f, 24.0f);   // centred on the NATCOM lettering, clear of the line below
-        g.setColour (Colours::white.withAlpha (0.65f)); g.fillRoundedRectangle (sl.translated (0.0f, 1.2f).expanded (0.6f), 3.2f);   // lower lip light
-        g.setColour (Colour (0xff6c6180).withAlpha (0.55f)); g.fillRoundedRectangle (sl.expanded (0.6f), 3.2f);                       // cut edge
-        ColourGradient in (Colour (0xff050407), sl.getX(), sl.getY(), Colour (0xff3a3344), sl.getX(), sl.getBottom(), false);
-        in.addColour (0.55, Colour (0xff120f16));
-        g.setGradientFill (in); g.fillRoundedRectangle (sl, 3.0f);
-        ColourGradient wall (Colours::black.withAlpha (0.8f), sl.getX(), sl.getY(), Colours::transparentBlack, sl.getX(), sl.getY() + 7.0f, false);
-        g.setGradientFill (wall); g.fillRoundedRectangle (sl, 3.0f);                                                                    // upper wall in shadow
+    {   // vent slots cut into the metal: dark interior, light catching the edge
+        const Rectangle<float> sl (44.4f + (float) i * 11.8f, 14.2f, 6.6f, 26.0f);
+        g.setColour (Colours::white.withAlpha (0.60f)); g.fillRoundedRectangle (sl.translated (0.0f, 0.9f).expanded (1.4f), 4.6f);
+        g.setColour (Colour (0xff5d626d)); g.fillRoundedRectangle (sl.expanded (0.8f), 4.0f);
+        ColourGradient in (Colour (0xff030304), sl.getX(), sl.getY(), Colour (0xff25262b), sl.getRight(), sl.getBottom(), false);
+        g.setGradientFill (in); g.fillRoundedRectangle (sl, 3.3f);
     }
-    // wordmark
-    g.setColour (Colour (0xff2c2438));
-    g.setFont (caseFont (30.0f).withExtraKerningFactor (0.12f));   // the engraved case lettering (not the screen face)
-    g.drawText ("NATCOM", Rectangle<float> (116, 12, 150, 34), Justification::centredLeft, false);
-    g.setColour (Colour (0xff2c2438).withAlpha (0.35f)); g.drawText ("NATCOM", Rectangle<float> (116.7f, 12.0f, 150, 34), Justification::centredLeft, false);
-    g.setColour (Colour (0xff6c6180)); g.drawLine (257.0f, 16.0f, 257.0f, 42.0f, 1.0f);
-    drawText (g, "DATA DEGRADER", 266, 22, 10.5f, Colour (0xff3b3249));
-    drawText (g, "CORRUPTION PROCESSOR", 266, 35, 10.5f, Colour (0xff3b3249));
-    drawText (g, "MODEM", 698, 27, 11.0f, Colour (0xff3b3249));
-    (void) P;
+    paintWordmark (g);
+    g.setColour (Colour (0xff3a3d45)); g.fillRect (318.0f, 15.0f, 1.3f, 24.0f);
+    g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (319.3f, 15.0f, 0.8f, 24.0f);
+    engrave (g, "DATA DEGRADER", 372.5f, 27.2f, 10.0f, 6.85f, kInk);
+    engrave (g, "MODEM", 721.8f, 28.2f, 8.8f, 6.7f, kInk);
+    const char* names[] = { "LINK", "ERR", "CRC", "LOSS" }; const float xs[] = { 775.5f, 831.5f, 881.0f, 930.0f };
+    for (int i = 0; i < 4; ++i) engrave (g, names[i], xs[i] + 3.35f * (float) String (names[i]).length(), 28.2f, 8.8f, 6.7f, kInk);
 }
 
 void NatcomContent::paintPanelFrame (Graphics& g, Rectangle<float> r, const String& title)
@@ -439,86 +421,16 @@ void NatcomContent::paintPanelFrame (Graphics& g, Rectangle<float> r, const Stri
 void NatcomContent::paintStatic (Graphics& g)
 {
     const auto& P = pal();
-    paintChassis (g);
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    g.drawImage (ImageCache::getFromMemory (BinaryData::chassis_jpg, BinaryData::chassis_jpgSize), Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
     paintHeader (g);
-    {   // Wear on the plastic case, modelled on the original's case: a faint mottled finish, clusters of fine curved scratches, a few short
-        // dark scuffs (as if it rubbed against a wall) mostly near the edges, and tiny light chips on the rims.
-        // Case areas only (screen and bezel stay clean); fixed seed so it never changes between sessions.
-        Random rnd (0x5EED);
-        auto onCase = [] (float x, float y) { return y < 50.0f || y > 540.0f || x < 34.0f || x > (float) W - 34.0f; };
-        g.saveState();
-        {   // case-only clip
-            RectangleList<int> rl; rl.add (Rectangle<int> (0, 0, W, H)); rl.subtract (Rectangle<int> (34, 50, W - 68, 490)); g.reduceClipRegion (rl);
-        }
-        {   // 1) mottling: a smooth low-res value-noise field, scaled up
-            Image mot (Image::ARGB, 100, 65, true);
-            Random rm (0xB10B);
-            for (int y = 0; y < 65; ++y) for (int x = 0; x < 100; ++x)
-            {
-                const float v = rm.nextFloat();
-                mot.setPixelAt (x, y, v > 0.5f ? Colours::white.withAlpha ((v - 0.5f) * 0.10f) : Colour (0xff2c2438).withAlpha ((0.5f - v) * 0.09f));
-            }
-            g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            g.drawImage (mot, Rectangle<float> (0.0f, 0.0f, (float) W, (float) H));
-            for (int k = 0; k < 2600; ++k)
-            {   // fine grain
-                const float x = rnd.nextFloat() * (float) W, y = rnd.nextFloat() * (float) H;
-                g.setColour ((rnd.nextBool() ? Colours::white : Colour (0xff2c2438)).withAlpha (0.035f + 0.04f * rnd.nextFloat())); g.fillRect (x, y, 0.6f, 0.6f);
-            }
-        }
-        // 2) scratches: clusters of 2-5 nearly parallel fine curved hairlines
-        for (int c = 0; c < 46; ++c)
-        {
-            float cx, cy; do { cx = rnd.nextFloat() * (float) W; cy = rnd.nextFloat() * (float) H; } while (! onCase (cx, cy));
-            const float ang = (rnd.nextFloat() - 0.5f) * 3.1f, n = 2.0f + std::floor (rnd.nextFloat() * 4.0f);
-            for (int k = 0; k < (int) n; ++k)
-            {
-                const float len = 3.0f + 11.0f * rnd.nextFloat(), off = (float) k * (0.7f + 1.2f * rnd.nextFloat());
-                const float a2 = ang + (rnd.nextFloat() - 0.5f) * 0.25f, bend = (rnd.nextFloat() - 0.5f) * 2.2f;
-                const float x0 = cx - std::sin (a2) * off + (rnd.nextFloat() - 0.5f) * 3.0f, y0 = cy + std::cos (a2) * off;
-                const float x1 = x0 + std::cos (a2) * len, y1 = y0 + std::sin (a2) * len;
-                Path sc; sc.startNewSubPath (x0, y0); sc.quadraticTo ((x0 + x1) * 0.5f - std::sin (a2) * bend, (y0 + y1) * 0.5f + std::cos (a2) * bend, x1, y1);
-                // hairlines: faint and thin (a few slightly stronger ones, never dark strokes)
-                const bool strong = rnd.nextFloat() < 0.2f;
-                g.setColour (Colour (0xff4a4152).withAlpha (strong ? 0.08f + 0.05f * rnd.nextFloat() : 0.03f + 0.05f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (strong ? 0.32f : 0.2f + 0.1f * rnd.nextFloat()));
-                g.setColour (Colours::white.withAlpha (0.07f + 0.07f * rnd.nextFloat())); g.strokePath (sc, PathStrokeType (0.22f), AffineTransform::translation (0.25f, 0.45f));
-            }
-        }
-        // 3) dark scuffs: short soft smudges, mostly near the outer edges and the plate's lower lip
-        for (int k = 0; k < 26; ++k)
-        {
-            float x, y;
-            const float side = rnd.nextFloat();
-            if (side < 0.35f) { x = 14.0f + rnd.nextFloat() * ((float) W - 28.0f); y = (float) H - 6.0f - rnd.nextFloat() * 22.0f; }
-            else if (side < 0.55f) { x = 14.0f + rnd.nextFloat() * ((float) W - 28.0f); y = 4.0f + rnd.nextFloat() * 14.0f; }
-            else if (side < 0.78f) { x = 4.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
-            else { x = (float) W - 28.0f + rnd.nextFloat() * 24.0f; y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); }
-            const float len = 1.5f + 6.0f * rnd.nextFloat(), ang = (rnd.nextFloat() - 0.5f) * 0.9f + (side >= 0.55f ? 1.5708f : 0.0f);
-            const float al = 0.04f + 0.08f * rnd.nextFloat();
-            for (int s2 = 0; s2 < 3; ++s2)
-            {   // soft: a few slightly offset, fainter strokes
-                const float o = (float) s2 * 0.3f;
-                g.setColour (Colour (0xff17121b).withAlpha (al * (s2 == 0 ? 1.0f : 0.4f)));
-                g.drawLine (x + o, y + o * 0.6f, x + std::cos (ang) * len + o, y + std::sin (ang) * len + o * 0.6f, s2 == 0 ? 0.45f : 0.8f);
-            }
-        }
-        // 4) chips on the rims: tiny lighter flecks along the case edges
-        for (int k = 0; k < 70; ++k)
-        {
-            const bool horiz = rnd.nextBool(); float x, y;
-            if (horiz) { x = 20.0f + rnd.nextFloat() * ((float) W - 40.0f); y = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) H - 6.0f + rnd.nextFloat() * 3.0f; }
-            else { y = 20.0f + rnd.nextFloat() * ((float) H - 40.0f); x = rnd.nextBool() ? 3.0f + rnd.nextFloat() * 3.0f : (float) W - 6.0f + rnd.nextFloat() * 3.0f; }
-            g.setColour (Colours::white.withAlpha (0.20f + 0.25f * rnd.nextFloat())); g.fillEllipse (x, y, 0.8f + rnd.nextFloat() * 1.4f, 0.6f + rnd.nextFloat() * 0.8f);
-        }
-        g.restoreState();
-    }
-    // screen glass (the housing and well are drawn in paintChassis)
-    g.setColour (col (P.screen)); g.fillRoundedRectangle (44, 66, 912, 455, 5);
-    {   // inner shadow at the top-left of the glass and a faint reflection
-        ColourGradient ish (Colours::black.withAlpha (0.55f), 44.0f, 66.0f, Colours::transparentBlack, 44.0f, 82.0f, false);
-        g.setGradientFill (ish); g.fillRoundedRectangle (44, 66, 912, 455, 5);
-        ColourGradient refl (Colours::white.withAlpha (0.05f), 44.0f, 66.0f, Colours::transparentWhite, 560.0f, 330.0f, false);
-        g.setGradientFill (refl); g.fillRoundedRectangle (44, 66, 912, 455, 5);
+    paintPlate (g);
+    g.setColour (col (P.screen)); g.fillRoundedRectangle (43.0f, 66.0f, 914.0f, 435.5f, 9.0f);
+    g.saveState();
+    g.addTransform (kScreenT);
+    {   // faint reflection on the glass
+        ColourGradient refl (Colours::white.withAlpha (0.04f), 44.0f, 66.0f, Colours::transparentWhite, 560.0f, 330.0f, false);
+        g.setGradientFill (refl); g.fillRoundedRectangle (44, 66, 912, 446, 8);
     }
     // program bar rule
     g.setColour (col (P.line)); g.drawLine (48.0f, 96.0f, 952.0f, 96.0f, 1.0f); g.drawLine (48.0f, 99.0f, 952.0f, 99.0f, 0.6f);
@@ -541,23 +453,62 @@ void NatcomContent::paintStatic (Graphics& g)
     drawText (g, "ADPCM", 406, 428, 10.5f, dim); drawText (g, "LO CUT", 406, 452, 10.5f, dim); drawText (g, "HI CUT", 538, 452, 10.5f, dim); drawText (g, "CORRUPT", 406, 498, 10.5f, dim);
     drawText (g, "IN GAIN", 706, 327, 10.5f, dim); drawText (g, "OUT GAIN", 706, 345, 10.5f, dim); drawText (g, "CONCEAL", 706, 413, 10.5f, dim);
     drawText (g, "FREEZE", 706, 436, 10.5f, dim); drawText (g, "DUBS", 706, 456, 10.5f, dim); drawText (g, "TONE", 706, 476, 10.5f, dim); drawText (g, "WIDTH", 706, 496, 10.5f, dim);
-    // ---- hardware engravings
-    const auto ink = Colour (0xff3b3249);
-    auto rule = [&] (float cx, float y, float halfW, const String& t)
+    g.restoreState();
+}
+
+// everything printed on the lower control plate: frame, dividers, titles, knob dots and legends
+void NatcomContent::paintPlate (Graphics& g)
+{
+    auto engraved = [&] (const Path& p, float width)
     {
-        const float tw = caseFont (11.0f).getStringWidthFloat (t) * 0.5f + 6.0f;
-        g.setColour (Colour (0xff6c6180).withAlpha (0.7f));
-        g.drawLine (cx - halfW, y, cx - tw, y, 0.8f); g.drawLine (cx + tw, y, cx + halfW, y, 0.8f);
-        drawText (g, t, cx, y, 11.0f, ink, Justification::centred, 140.0f);
+        g.setColour (Colours::white.withAlpha (0.50f)); g.strokePath (p, PathStrokeType (width), AffineTransform::translation (0.6f, 0.9f));
+        g.setColour (Colour (0xff4a4f5b)); g.strokePath (p, PathStrokeType (width));
     };
-    const float ks = 960.0f / 984.0f;
-    rule (bx (95), 550, 82 * ks, "LINE CONTROL"); rule (bx (270), 550, 82 * ks, "DEGRADATION"); rule (bx (528), 550, 112 * ks, "CONSTELLATION"); rule (bx (780), 550, 80 * ks, "CONNECTION"); rule (bx (932), 550, 42 * ks, "MIX");
-    // connection scale labels
-    drawText (g, "LOST", bx (708), 628, 11.0f, ink); drawText (g, "CLEAN", bx (858), 628, 11.0f, ink, Justification::centredRight, 60.0f);
-    for (int x : { 365, 450 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
-    // the CONSTELLATION / CONNECTION divider sits clear of the ORDER "64" label
-    for (int x : { 190, 692 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
-    for (int x : { 872 }) { g.setColour (Colour (0xff6c6180).withAlpha (0.5f)); g.drawLine (bx ((float) x), 545.0f, bx ((float) x), 636.0f, 0.8f); }
+    {   // rounded frame, interrupted by the section titles
+        const float l = 187.5f, r = 875.4f, t = 532.8f, b = 627.2f, c = 7.0f;
+        Path f;
+        f.startNewSubPath (234.0f, t); f.lineTo (l + c, t); f.quadraticTo (l, t, l, t + c);
+        f.lineTo (l, b - c); f.quadraticTo (l, b, l + c, b); f.lineTo (r - c, b); f.quadraticTo (r, b, r, b - c);
+        f.lineTo (r, t + c); f.quadraticTo (r, t, r - c, t); f.lineTo (825.0f, t);
+        f.startNewSubPath (320.0f, t); f.lineTo (464.0f, t);
+        f.startNewSubPath (581.0f, t); f.lineTo (731.0f, t);
+        engraved (f, 1.0f);
+        Path d;
+        d.startNewSubPath (272.3f, 558.0f); d.lineTo (272.3f, 615.0f);
+        d.startNewSubPath (365.5f, 544.0f); d.lineTo (365.5f, 616.0f);
+        d.startNewSubPath (686.6f, 544.0f); d.lineTo (686.6f, 616.0f);
+        engraved (d, 0.9f);
+    }
+    const float titleCap = 8.8f, titleAdv = 6.65f;
+    engrave (g, "LINE CONTROL", 96.0f, 533.6f, titleCap, titleAdv, kInk);
+    engrave (g, "DEGRADATION", 277.0f, 532.8f, titleCap, titleAdv, kInk);
+    engrave (g, "CONSTELLATION", 531.0f, 532.8f, titleCap, titleAdv, kInk);
+    engrave (g, "CONNECTION", 778.4f, 532.8f, titleCap, titleAdv, kInk);
+    engrave (g, "MIX", 930.8f, 534.2f, titleCap, titleAdv, kInk);
+    auto small = [&] (const String& t, float x, float y) { engrave (g, t, x, y, 7.6f, 5.3f, kInk); };
+    auto legend = [&] (const String& t, float x) { engrave (g, t, x, 611.2f, 8.8f, 6.7f, kInk); };
+    small ("NOISE", 231.4f, 547.6f); small ("BIT ERR", 313.4f, 547.6f); small ("SNAP", 416.2f, 547.6f); small ("BAUD", 491.4f, 547.6f); small ("ROTATE", 567.0f, 547.6f);
+    legend ("0", 210.4f); legend ("100%", 251.8f); legend ("0", 293.0f); legend ("100%", 334.6f); legend ("0", 395.6f); legend ("100%", 436.2f);
+    legend ("LO", 471.0f); legend ("HI", 511.6f); legend ("-", 547.4f); legend ("+", 586.4f); engrave (g, "DRY", 903.0f, 613.6f, titleCap, titleAdv, kInk); engrave (g, "WET", 961.0f, 613.6f, titleCap, titleAdv, kInk);
+    legend ("LOST", 716.2f); legend ("CLEAN", 841.0f); legend ("ORDER", 644.0f);
+    for (const auto& w : widgets)
+        if (w.kind == Kind::Knob && ! w.stepped)
+        {
+            const float r = w.track.getWidth() + (w.track.getWidth() > 24.0f ? 5.5f : 5.0f);
+            for (int i = 0; i < 11; ++i)
+            {
+                const float a = -kSweep + kSweep * 0.2f * (float) i;
+                g.setColour (kInk); g.fillEllipse (w.track.getX() + std::sin (a) * r - 1.2f, w.track.getY() - std::cos (a) * r - 1.2f, 2.4f, 2.4f);
+            }
+        }
+    // ORDER: six labelled positions
+    const char* lab[] = { "4", "8PSK", "16", "32X", "64", "256" };
+    const Point<float> at[] = { { 614.8f, 594.2f }, { 610.4f, 570.8f }, { 629.4f, 551.4f }, { 660.0f, 551.4f }, { 675.2f, 570.8f }, { 672.8f, 594.2f } };
+    for (int i = 0; i < 6; ++i)
+    {
+        engrave (g, lab[i], at[i].x, at[i].y, 6.8f, 4.9f, kInk);
+        g.setColour (kInk); g.fillEllipse (kOrderDot[i].x - 2.2f, kOrderDot[i].y - 2.2f, 4.4f, 4.4f);
+    }
 }
 
 void NatcomContent::paintStripe (Graphics& g, const Widget& w)
@@ -678,15 +629,18 @@ void NatcomContent::paintWidgets (Graphics& g)
             case Kind::Toggle:
             {
                 const bool on = w.prm->getValue() > 0.5f;
-                if (w.index == 1)   // constellation LED switch
-                {
-                    g.setColour (on ? col (pl.accent2) : Colour (0xff4a4058)); g.fillRoundedRectangle (w.r, 2.0f);
-                    g.setColour (Colour (0xff2c2438)); g.drawRoundedRectangle (w.r, 2.0f, 1.2f);
-                    if (on) { g.setColour (col (pl.accent2).withAlpha (0.35f)); g.fillRoundedRectangle (w.r.expanded (3.0f), 4.0f); }
-                    break;
-                }
+                if (w.index == 1) break;   // constellation LED switch: drawn with the case
                 drawText (g, on ? "[X]" : "[ ]", w.r.getX(), w.r.getCentreY(), 11.0f, accent);
                 drawText (g, w.label, w.r.getX() + 25.0f, w.r.getCentreY(), 11.0f, text, Justification::centredLeft, w.r.getWidth());
+                break;
+            }
+            case Kind::HwButton:
+            {
+                if (! w.cell) break;   // PHONE; the hardware keys are drawn with the case
+                const bool on = w.prm->getValue() > 0.5f;
+                g.setColour (on ? accent : panel); g.fillRect (w.r);
+                g.setColour (on ? accent : line); g.drawRect (w.r, 1.2f);
+                drawText (g, "PHONE", w.r.getCentreX(), w.r.getCentreY(), 11.0f, on ? screen : text, Justification::centred, 60.0f);
                 break;
             }
             case Kind::Push:
@@ -738,8 +692,6 @@ void NatcomContent::paintWidgets (Graphics& g)
         drawText (g, choices::action[indexOf (P (ids::action))], 347.0f, 478, 11.0f, accent, Justification::centred, 66.0f);
     }
     // ADPCM label status (dim when codec isn't G.726)
-    // knob-less value readout while dragging
-    if (hoverText.isNotEmpty()) drawText (g, hoverText, 500.0f, 541.0f, 11.0f, col (pl.warn), Justification::centred, 400.0f);
 }
 
 //==============================================================================
@@ -1104,47 +1056,40 @@ void NatcomContent::paintOutput (Graphics& g)
 // static (non-rotating) part of a potentiometer: black skirt, knurled grip ring and brushed-metal cap. Cached per radius.
 static Image makeKnobBody (float rad)
 {
-    const float sc = 4.0f, pad = 8.0f;
+    const float sc = 6.0f, pad = 3.0f;
     const int px = (int) ((rad + pad) * 2.0f * sc);
     Image img (Image::ARGB, px, px, true);
     Graphics g (img);
-    g.addTransform (AffineTransform::scale (sc).translated (0, 0));
-    const Point<float> c (rad + pad, rad + pad);
-    // contact shadow
-    g.setColour (Colours::black.withAlpha (0.28f)); g.fillEllipse (c.x - rad - 1.0f, c.y - rad + 2.4f, rad * 2.0f + 2.0f, rad * 2.0f + 2.0f);
-    g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (c.x - rad, c.y - rad + 1.6f, rad * 2.0f, rad * 2.0f);
-    // skirt
-    {
-        ColourGradient sk (Colour (0xff4a4650), c.x - rad * 0.6f, c.y - rad, Colour (0xff060508), c.x + rad * 0.5f, c.y + rad, false);
-        g.setGradientFill (sk); g.fillEllipse (c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
-    }
-    // knurled ring
-    const int teeth = jmax (28, (int) (rad * 2.1f));
+    g.addTransform (AffineTransform::scale (sc));
+    // exact centre of the image, so the body and the pointer share the same axis
+    const Point<float> c ((float) px * 0.5f / sc, (float) px * 0.5f / sc);
+    auto disc = [&] (float r) { return Rectangle<float> (c.x - r, c.y - r, r * 2.0f, r * 2.0f); };
+    // black skirt with a thin light lip
+    { ColourGradient sk (Colour (0xff3c3e45), c.x - rad * 0.6f, c.y - rad, Colour (0xff030304), c.x + rad * 0.4f, c.y + rad, false); g.setGradientFill (sk); g.fillEllipse (disc (rad)); }
+    g.setColour (Colours::black); g.drawEllipse (disc (rad - 0.3f), 0.9f);
+    g.setColour (Colour (0xff0a0a0c)); g.fillEllipse (disc (rad * 0.90f));
+    // knurling: a ring of small facets, lit from the upper left
+    const int teeth = jmax (20, (int) (rad * 1.15f));
     for (int i = 0; i < teeth; ++i)
     {
-        const float a0 = (float) i / (float) teeth * MathConstants<float>::twoPi, a1 = a0 + MathConstants<float>::twoPi / (float) teeth * 0.62f;
-        const float r0 = rad * 0.80f, r1 = rad * 0.97f;
-        Path t; t.addQuadrilateral (c.x + std::sin (a0) * r0, c.y - std::cos (a0) * r0, c.x + std::sin (a0) * r1, c.y - std::cos (a0) * r1,
-                                    c.x + std::sin (a1) * r1, c.y - std::cos (a1) * r1, c.x + std::sin (a1) * r0, c.y - std::cos (a1) * r0);
-        const float light = 0.5f + 0.5f * std::sin (a0 + 0.9f);          // lit from the upper left
-        g.setColour (Colour::fromFloatRGBA (0.20f + 0.55f * light, 0.19f + 0.55f * light, 0.22f + 0.55f * light, 1.0f));
-        g.fillPath (t);
+        const float a = (float) i / (float) teeth * MathConstants<float>::twoPi, r = rad * 0.795f, d = rad * 0.115f;
+        const float light = 0.5f + 0.5f * std::cos (a + 0.8f);
+        g.setColour (Colour (0xff1c1d22).interpolatedWith (Colour (0xff9598a2), light * 0.8f));
+        g.fillEllipse (c.x + std::sin (a) * r - d * 0.5f, c.y - std::cos (a) * r - d * 0.5f, d, d);
     }
-    g.setColour (Colours::black.withAlpha (0.8f)); g.drawEllipse (c.x - rad * 0.79f, c.y - rad * 0.79f, rad * 1.58f, rad * 1.58f, 0.9f);
-    // brushed-metal cap: anisotropic wedges (two opposite highlights, like a spun aluminium disc)
-    const float cap = rad * 0.74f; const int wedges = 140;
+    // spun aluminium cap
+    const float cap = rad * 0.66f; const int wedges = 180;
+    g.setColour (Colours::black.withAlpha (0.8f)); g.fillEllipse (disc (cap + 1.2f));
     for (int i = 0; i < wedges; ++i)
     {
         const float a0 = (float) i / (float) wedges * MathConstants<float>::twoPi, a1 = a0 + MathConstants<float>::twoPi / (float) wedges + 0.012f;
         Path w; w.startNewSubPath (c.x, c.y); w.lineTo (c.x + std::sin (a0) * cap, c.y - std::cos (a0) * cap); w.lineTo (c.x + std::sin (a1) * cap, c.y - std::cos (a1) * cap); w.closeSubPath();
-        const float v = 0.60f + 0.30f * std::pow (std::max (0.0f, std::cos (2.0f * (a0 - 0.8f))), 1.6f) + 0.07f * std::sin (a0 * 7.0f);
-        g.setColour (Colour::fromFloatRGBA (v, v, v * 1.03f, 1.0f)); g.fillPath (w);
+        const float v = 0.62f + 0.22f * std::pow (std::max (0.0f, std::cos (2.0f * (a0 + 0.7f))), 1.5f) + 0.03f * std::sin (a0 * 11.0f);
+        g.setColour (Colour::fromFloatRGBA (v, v, v * 1.02f, 1.0f)); g.fillPath (w);
     }
-    // dome shading
-    { ColourGradient dome (Colours::white.withAlpha (0.35f), c.x - cap * 0.45f, c.y - cap * 0.55f, Colours::black.withAlpha (0.28f), c.x + cap * 0.7f, c.y + cap * 0.8f, true);
-      g.setGradientFill (dome); g.fillEllipse (c.x - cap, c.y - cap, cap * 2.0f, cap * 2.0f); }
-    g.setColour (Colours::black.withAlpha (0.75f)); g.drawEllipse (c.x - cap, c.y - cap, cap * 2.0f, cap * 2.0f, 0.9f);
-    g.setColour (Colours::white.withAlpha (0.55f)); g.drawEllipse (c.x - cap + 0.8f, c.y - cap + 0.8f, cap * 2.0f - 1.6f, cap * 2.0f - 1.6f, 0.6f);
+    { ColourGradient dome (Colours::white.withAlpha (0.28f), c.x - cap * 0.4f, c.y - cap * 0.6f, Colours::black.withAlpha (0.20f), c.x + cap * 0.6f, c.y + cap * 0.8f, false);
+      g.setGradientFill (dome); g.fillEllipse (disc (cap)); }
+    g.setColour (Colours::white.withAlpha (0.65f)); g.drawEllipse (disc (cap - 0.5f), 0.7f);
     return img;
 }
 
@@ -1152,156 +1097,122 @@ void NatcomContent::paintKnob (Graphics& g, const Widget& w)
 {
     const auto& pl = pal();
     const Point<float> c (w.track.getX(), w.track.getY()); const float rad = w.track.getWidth();
-    const float v = w.prm->getValue();
-    const float a0 = -2.356f, a1 = 2.356f;   // +-135 deg from top
-    const Colour ink (0xff3b3249);
-    // ticks
-    const int nt = w.stepped ? 6 : 11;
-    for (int i = 0; i < nt; ++i)
-    {
-        const float f = (float) i / (float) (nt - 1); const float a = a0 + f * (a1 - a0);
-        const float r0 = rad + 5.0f;
-        g.setColour (ink.withAlpha (0.9f)); g.fillEllipse (c.x + std::sin (a) * r0 - 1.1f, c.y - std::cos (a) * r0 - 1.1f, 2.2f, 2.2f);
-    }
     // cached metal body
     static std::map<int, Image> cache;
     const int key = (int) std::lround (rad * 10.0f);
     auto it = cache.find (key);
     if (it == cache.end()) it = cache.emplace (key, makeKnobBody (rad)).first;
-    {   // soft shadow cast down onto the plate (like the original)
-        ColourGradient sh (Colours::black.withAlpha (0.42f), c.x, c.y + 9.0f, Colours::transparentBlack, c.x, c.y + 9.0f + rad + 12.0f, true);
-        g.setGradientFill (sh); g.fillEllipse (c.x - rad - 12.0f, c.y + 9.0f - rad - 12.0f, (rad + 12.0f) * 2.0f, (rad + 12.0f) * 2.0f);
+    {   // soft shadow cast down onto the plate
+        ColourGradient sh (Colours::black.withAlpha (0.60f), c.x, c.y + 7.0f, Colours::transparentBlack, c.x, c.y + 7.0f + rad + 9.0f, true);
+        sh.addColour (0.55, Colours::black.withAlpha (0.45f));
+        g.setGradientFill (sh); g.fillEllipse (c.x - rad - 9.0f, c.y + 7.0f - rad - 9.0f, (rad + 9.0f) * 2.0f, (rad + 9.0f) * 2.0f);
     }
-    const float pad = 8.0f;
-    g.drawImage (it->second, Rectangle<float> (c.x - rad - pad, c.y - rad - pad, (rad + pad) * 2.0f, (rad + pad) * 2.0f));
-    // pointer (engraved dark line with a light edge)
-    const float a = a0 + v * (a1 - a0);
-    const float cap = rad * 0.74f;
-    const Point<float> p0 (c.x + std::sin (a) * cap * 0.22f, c.y - std::cos (a) * cap * 0.22f), p1 (c.x + std::sin (a) * cap * 0.94f, c.y - std::cos (a) * cap * 0.94f);
-    g.setColour (Colours::white.withAlpha (0.55f)); g.drawLine (p0.x + 0.5f, p0.y + 0.6f, p1.x + 0.5f, p1.y + 0.6f, 2.0f);
-    g.setColour (Colour (0xff17121f)); g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.0f);
-    // labels
-    drawText (g, w.label, c.x, w.stepped ? 630.0f : c.y - rad - 12.5f, 11.0f, ink, Justification::centred, 90.0f);   // ORDER sits on the same baseline as the other legends
+    const float half = (float) it->second.getWidth() / 12.0f;   // the body is rendered at 6x
+    g.setOpacity (1.0f);
+    g.drawImage (it->second, Rectangle<float> (c.x - half, c.y - half, half * 2.0f, half * 2.0f));
+    // pointer: a radial line from the knob's axis. ORDER aims exactly at the dot of the selected position, the others follow the value
+    const int idx = w.stepped ? jlimit (0, 5, indexOf (w.prm)) : 0;
+    const float a = w.stepped ? std::atan2 (kOrderDot[idx].x - c.x, c.y - kOrderDot[idx].y) : -kSweep + w.prm->getValue() * kSweep * 2.0f;
+    const float cap = rad * 0.66f;
+    const bool isMix = w.prm->paramID == ids::mix;
+    Path ptr; ptr.startNewSubPath (c.x + std::sin (a) * cap * 0.36f, c.y - std::cos (a) * cap * 0.36f); ptr.lineTo (c.x + std::sin (a) * cap * 0.90f, c.y - std::cos (a) * cap * 0.90f);
+    const PathStrokeType round (isMix ? 2.6f : 1.9f, PathStrokeType::curved, PathStrokeType::rounded);
+    if (isMix) { g.setColour (col (pl.accent).withAlpha (0.30f)); g.strokePath (ptr, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
+    g.setColour (isMix ? col (pl.accent) : Colour (0xff15161a)); g.strokePath (ptr, round);
     if (w.stepped)
-    {
-        static const char* lab[] = { "4", "8PSK", "16", "32X", "64", "256" };
-        const auto idx = indexOf (w.prm);
-        for (int i = 0; i < 6; ++i)
-        {
-            const float f = (float) i / 5.0f; const float aa = a0 + f * (a1 - a0);
-            const float lr = rad + 14.0f;
-            const float lx = c.x + std::sin (aa) * lr - (i == 1 ? 8.0f : 0.0f) + (i == 4 ? 4.0f : 0.0f), ly = c.y - std::cos (aa) * lr + 1.0f;
-            drawText (g, lab[i], lx, ly, 9.0f, i == idx ? Colour (0xff1d1728) : ink.withAlpha (0.75f), Justification::centred, 30.0f);
-            if (i == idx) { g.setColour (col (pl.accent2).withAlpha (0.35f)); g.fillEllipse (c.x + std::sin (aa) * (rad + 6.5f) - 4.0f, c.y - std::cos (aa) * (rad + 6.5f) - 4.0f, 8.0f, 8.0f); g.setColour (col (pl.accent2)); g.fillEllipse (c.x + std::sin (aa) * (rad + 6.5f) - 2.2f, c.y - std::cos (aa) * (rad + 6.5f) - 2.2f, 4.4f, 4.4f); }
-        }
+    {   // lit dot of the selected order
+        const auto d = kOrderDot[idx];
+        g.setColour (col (pl.accent).withAlpha (0.40f)); g.fillEllipse (d.x - 4.2f, d.y - 4.2f, 8.4f, 8.4f);
+        g.setColour (col (pl.accent).brighter (0.3f)); g.fillEllipse (d.x - 2.3f, d.y - 2.3f, 4.6f, 4.6f);
     }
-    else
-    {
-        drawText (g, w.minLabel, c.x - rad - 2.0f, 630.0f, 10.5f, ink, Justification::centredLeft, 40.0f);   // one baseline for every knob legend
-        drawText (g, w.maxLabel, c.x + rad + 2.0f, 630.0f, 10.5f, ink, Justification::centredRight, 40.0f);
-    }
+}
+
+// small square lamp in a black bezel
+static void squareLed (Graphics& g, Rectangle<float> r, Colour c, bool on)
+{
+    g.setColour (Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (r.translated (0.0f, 0.9f).expanded (0.4f), 3.0f);
+    g.setColour (Colour (0xff0b0c0f)); g.fillRoundedRectangle (r, 2.6f);
+    const auto in = r.reduced (r.getWidth() * 0.2f);
+    if (on) { g.setColour (c.withAlpha (0.35f)); g.fillRoundedRectangle (in.expanded (2.2f), 2.5f); }
+    ColourGradient lamp (on ? c.brighter (0.35f) : c.withMultipliedBrightness (0.24f), in.getX(), in.getY(), on ? c : c.withMultipliedBrightness (0.16f), in.getRight(), in.getBottom(), false);
+    g.setGradientFill (lamp); g.fillRoundedRectangle (in, 1.2f);
 }
 
 void NatcomContent::paintHardware (Graphics& g)
 {
     const auto& pl = pal();
     const auto& tele = proc.engine.tele;
-    const Colour ink (0xff3b3249);
     for (const auto& w : widgets)
     {
         if (w.kind == Kind::Knob) paintKnob (g, w);
+        else if (w.kind == Kind::Toggle && w.index == 1) squareLed (g, w.r, col (pl.accent), w.prm->getValue() > 0.5f);   // constellation switch
         else if (w.kind == Kind::HwButton && w.cell == false)
         {
             const bool on = w.prm->getValue() > 0.5f;
             const auto r = w.r;
-            { Path fp; fp.addRoundedRectangle (r.translated (0.0f, 4.0f).expanded (1.5f), 7.0f); softShadow (g, fp, 12.0f, { 0, 8 }, 0.35f); }   // soft diffuse shadow falling below
-
-            // no pit around the key: just a thin dark housing edge and a contact shadow on the plate, so a released key clearly stands proud
-            if (!on) { g.setColour (Colours::black.withAlpha (0.30f)); g.fillRoundedRectangle (r.translated (0.0f, 8.5f).expanded (0.5f, 0.0f), 7.0f); }
-            g.setColour (Colours::black.withAlpha (on ? 0.55f : 0.35f)); g.fillRoundedRectangle (r.translated (0.0f, on ? 2.0f : 4.0f).expanded (1.5f), 7.0f);
-            // the key: side wall (thickness) + top face; pressed keys sink
-            // released = standing proud (thick visible wall, top raised); pressed = sunk flush into the well
-            const float depth = on ? 0.8f : 7.0f;
-            const Rectangle<float> top = r.translated (0.0f, on ? 3.5f : -3.5f).reduced (1.0f, 0.0f);
-            const Rectangle<float> wall = top.translated (0.0f, depth);
-            
-            ColourGradient wallG (Colour (0xff8f879d), wall.getX(), wall.getY(), Colour (0xff5d556f), wall.getX(), wall.getBottom(), false);
-            g.setGradientFill (wallG); g.fillRoundedRectangle (wall, 6.0f);
-            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (wall, 6.0f, 1.0f);
-            ColourGradient topG (on ? Colour (0xffdad5e0) : Colour (0xfff4f1f6), top.getX(), top.getY(), on ? Colour (0xffb7b0c4) : Colour (0xffc9c2d3), top.getX(), top.getBottom(), false);
-            g.setGradientFill (topG); g.fillRoundedRectangle (top, 6.0f);
-            // keycap dish: soft concave centre and rim light
-            ColourGradient dish (Colours::white.withAlpha (0.20f), top.getCentreX() - 6.0f, top.getY() + 6.0f, Colours::black.withAlpha (0.10f), top.getCentreX() + 8.0f, top.getBottom(), true);
-            g.setGradientFill (dish); g.fillRoundedRectangle (top.reduced (4.0f), 4.0f);
-            bevelStroke (g, top.reduced (0.8f), 5.5f, 1.6f, 0.9f, 0.35f);
-            g.setColour (Colour (0xff2a2434)); g.drawRoundedRectangle (top, 6.0f, 1.0f);
-            // LED
-            const auto led = Rectangle<float> (top.getRight() - 11.0f, top.getY() + 5.0f, 6.0f, 6.0f);
-            g.setColour (on ? col (pl.accent) : Colour (0xff3b3249)); g.fillRect (led);
-            if (on) { g.setColour (col (pl.accent).withAlpha (0.4f)); g.fillRect (led.expanded (2.5f)); }
-            g.setColour (Colours::black.withAlpha (0.55f)); g.drawRect (led, 0.8f);
-            // legend
+            { Path fp; fp.addRoundedRectangle (r.translated (0.0f, 2.0f), 6.0f); softShadow (g, fp, on ? 6.0f : 11.0f, { 0, on ? 3 : 6 }, on ? 0.35f : 0.55f); }
+            // black well around the key
+            g.setColour (Colours::white.withAlpha (0.45f)); g.fillRoundedRectangle (r.translated (0.0f, 1.0f).expanded (0.4f), 6.4f);
+            g.setColour (Colour (0xff0d0e11)); g.fillRoundedRectangle (r, 6.0f);
+            // chamfered metal cap; a pressed key sinks and darkens
+            const auto cap = r.reduced (3.0f).translated (0.0f, on ? 1.2f : -0.4f);
+            ColourGradient side (Colour (on ? 0xffaeb3bd : 0xffd9dde5), cap.getX(), cap.getY(), Colour (on ? 0xff555a65 : 0xff6a6f7b), cap.getRight(), cap.getBottom(), false);
+            g.setGradientFill (side); g.fillRoundedRectangle (cap, 4.0f);
+            const auto face = cap.reduced (4.0f);
+            ColourGradient top (Colour (on ? 0xff8d929e : 0xffb4b9c4), face.getX(), face.getY(), Colour (on ? 0xff7e8390 : 0xff979ca9), face.getX(), face.getBottom(), false);
+            g.setGradientFill (top); g.fillRoundedRectangle (face, 2.5f);
+            g.setColour (Colours::white.withAlpha (on ? 0.20f : 0.45f)); g.drawRoundedRectangle (face, 2.5f, 0.8f);
+            squareLed (g, { face.getRight() - 9.6f, face.getY() + 2.2f, 8.0f, 8.0f }, col (pl.accent), on);
+            const float cx = r.getCentreX(), dy = on ? 1.2f : -0.4f;
             if (w.label.contains ("\n"))
             {
-                auto parts = StringArray::fromTokens (w.label, "\n", "");
-                drawText (g, parts[0], top.getCentreX (), top.getBottom () - 20.0f, 10.5f, ink, Justification::centred, 60.0f);
-                drawText (g, parts[1], top.getCentreX (), top.getBottom () - 9.0f, 10.5f, ink, Justification::centred, 60.0f);
+                const auto parts = StringArray::fromTokens (w.label, "\n", "");
+                engrave (g, parts[0], cx, 576.4f + dy, 7.8f, 5.6f, kInk);
+                engrave (g, parts[1], cx, 586.0f + dy, 7.8f, 5.6f, kInk);
             }
-            else drawText (g, w.label, top.getCentreX (), top.getBottom () - 12.0f, 10.5f, ink, Justification::centred, 60.0f);
-        }
-        else if (w.kind == Kind::HwButton)   // PHONE cell button
-        {
-            const bool on = w.prm->getValue() > 0.5f;
-            g.setColour (on ? col (pl.accent) : col (pl.panel)); g.fillRect (w.r);
-            g.setColour (on ? col (pl.accent) : col (pl.line)); g.drawRect (w.r, 1.2f);
-            drawText (g, "PHONE", w.r.getCentreX (), w.r.getCentreY (), 11.0f, on ? col (pl.screen) : col (pl.text), Justification::centred, 60.0f);
+            else engrave (g, w.label, cx, 581.0f + dy, 7.8f, 5.6f, kInk);
         }
         else if (w.kind == Kind::Fader)
         {
-            // LED ladder, like the original: a black rounded bezel holding 10 square pastel lamps (2 red, 3 amber, 5 green) with a soft glow when lit
             const float v = w.prm->getValue();
-            const Colour segc[] = { Colour (0xfff4a8a4), Colour (0xfff4a8a4), Colour (0xfff5cba0), Colour (0xfff5cba0), Colour (0xfff5cba0),
-                                    Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc), Colour (0xffcdefbc) };
-            const float fx = bxr (706, 150) - 706.0f;   // the fader group moved with the plate
-            const Rectangle<float> bez (706.0f + fx, 566.0f, 146.0f, 21.0f);
-            softShadow (g, [&] { Path p; p.addRoundedRectangle (bez, 6.0f); return p; }(), 5.0f, { 0, 2 }, 0.30f);
-            g.setColour (Colour (0xff0d0b10)); g.fillRoundedRectangle (bez, 6.0f);
-            g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bez.translated (0.0f, 0.8f), 6.0f, 0.8f);   // lower rim catching light
-            for (int i = 0; i < 10; ++i)
+            auto slot = [&] (Rectangle<float> r)
             {
+                g.setColour (Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (r.translated (0.0f, 1.0f).expanded (0.5f), 5.5f);
+                g.setColour (Colour (0xff555a64)); g.fillRoundedRectangle (r.expanded (0.8f), 5.5f);
+                g.setColour (Colour (0xff0a0b0d)); g.fillRoundedRectangle (r, 5.0f);
+            };
+            slot ({ 706.4f, 549.6f, 143.6f, 15.4f });
+            for (int i = 0; i < 10; ++i)
+            {   // 2 red, 3 amber, 5 green
+                const Colour c (i < 2 ? 0xffee5f58u : i < 4 ? 0xfff2a24cu : i < 5 ? 0xffeec15fu : 0xff86d46cu);
                 const bool lit = v >= ((float) i + 0.5f) / 10.0f;
-                const Rectangle<float> cell (709.5f + fx + (float) i * 14.0f, 569.5f, 12.0f, 14.0f);
-                if (lit)
-                {
-                    g.setColour (segc[i].withAlpha (0.35f)); g.fillRoundedRectangle (cell.expanded (1.2f), 2.0f);   // glow
-                    ColourGradient lamp (segc[i].brighter (0.15f), cell.getCentreX(), cell.getY(), segc[i].darker (0.08f), cell.getCentreX(), cell.getBottom(), false);
-                    g.setGradientFill (lamp); g.fillRoundedRectangle (cell, 1.5f);
-                    g.setColour (Colours::white.withAlpha (0.25f)); g.fillRoundedRectangle (cell.withHeight (3.0f).reduced (1.5f, 0.0f).translated (0.0f, 1.2f), 1.0f);
-                }
-                else { g.setColour (segc[i].withMultipliedBrightness (0.22f).withMultipliedSaturation (0.8f)); g.fillRoundedRectangle (cell, 1.5f); }
+                const Rectangle<float> cell (710.2f + (float) i * 13.82f, 553.0f, 11.6f, 8.6f);
+                if (lit) { g.setColour (c.withAlpha (0.30f)); g.fillRoundedRectangle (cell.expanded (1.4f), 2.0f); }
+                ColourGradient lamp (lit ? c.brighter (0.2f) : c.withMultipliedSaturation (0.35f).withMultipliedBrightness (0.17f), cell.getX(), cell.getY(),
+                                     lit ? c.darker (0.08f) : c.withMultipliedSaturation (0.35f).withMultipliedBrightness (0.12f), cell.getX(), cell.getBottom(), false);
+                g.setGradientFill (lamp); g.fillRoundedRectangle (cell, 1.2f);
             }
-            // track + cap
-            g.setColour (Colour (0xff231c30)); g.fillRoundedRectangle (710.0f + fx, 594.0f, 142.0f, 7.0f, 3.0f);
-            g.setColour (Colour (0xff6c6180)); g.drawRoundedRectangle (710.0f + fx, 594.0f, 142.0f, 7.0f, 3.0f, 1.0f);
-            const float cx = w.track.getX() + v * w.track.getWidth ();
-            g.setColour (Colour (0x55000000)); g.fillRoundedRectangle (cx - 9.0f, 589.0f, 18.0f, 24.0f, 2.0f);
-            ColourGradient cap (Colour (0xfff2eef6), cx - 9.0f, 587.0f, Colour (0xff9d94ab), cx + 9.0f, 611.0f, false);
-            g.setGradientFill (cap); g.fillRoundedRectangle (cx - 9.0f, 586.0f, 18.0f, 24.0f, 2.0f);
-            g.setColour (Colour (0xff2c2438)); g.drawRoundedRectangle (cx - 9.0f, 586.0f, 18.0f, 24.0f, 2.0f, 1.0f); g.drawLine (cx, 588.0f, cx, 608.0f, 1.2f);
+            slot ({ 707.0f, 576.6f, 142.6f, 11.4f });
+            g.setColour (Colour (0xff24262c)); g.fillRoundedRectangle (711.0f, 581.0f, 134.6f, 2.6f, 1.3f);
+            const float cx = w.track.getX() + v * w.track.getWidth();
+            const Rectangle<float> cap (cx - 9.5f, 569.0f, 19.0f, 30.0f);
+            { Path p; p.addRoundedRectangle (cap, 2.5f); softShadow (g, p, 9.0f, { 0, 6 }, 0.55f); }
+            ColourGradient body (Colour (0xffe6e9ef), cap.getX(), cap.getY(), Colour (0xff777c88), cap.getRight(), cap.getBottom(), false);
+            g.setGradientFill (body); g.fillRoundedRectangle (cap, 2.5f);
+            g.setColour (Colour (0xff22242a)); g.drawRoundedRectangle (cap, 2.5f, 1.0f);
+            g.setColour (Colour (0xff15161a)); g.fillRect (cx - 1.5f, cap.getY() + 2.0f, 3.0f, cap.getHeight() - 4.0f);
+            g.setColour (Colours::white.withAlpha (0.7f)); g.fillRect (cx + 1.5f, cap.getY() + 2.0f, 0.8f, cap.getHeight() - 4.0f);
         }
     }
     // header LEDs (top right)
     const int state = tele.state.load(); const bool online = state == natcom::kOnline;
-    const bool err = tele.errFlash.load() > 0; const bool corr = P (ids::correction)->getValue() > 0.5f;
-    struct L { const char* n; float x; bool on; Colour c; };
-    const L leds[] = { { "LINK", 770.0f, online, col (pl.accent2) }, { "ERR", 826.0f, err, col (pl.accent2) }, { "CRC", 880.0f, tele.stallFlash.load() > 0 || state == natcom::kLost, Colour (0xffe0364d) }, { "LOSS", 934.0f, !online, Colour (0xffe0364d) } };
-    for (const auto& l : leds)
-    {
-        g.setColour (l.on ? l.c : Colour (0xff2a2236)); g.fillRect (l.x - 13.0f, 18.0f, 14.0f, 14.0f);
-        if (l.on) { g.setColour (l.c.withAlpha (0.28f)); g.fillRect (l.x - 17.0f, 14.0f, 22.0f, 22.0f); }
-        g.setColour (Colour (0xff6c6180)); g.drawRect (l.x - 13.0f, 18.0f, 14.0f, 14.0f, 1.0f);
-        drawText (g, l.n, l.x + 6.0f, 26.0f, 11.0f, ink, Justification::centredLeft, 40.0f);
-    }
+    const Colour red (0xffe0364d);
+    squareLed (g, { 756.0f, 20.6f, 15.0f, 15.0f }, col (pl.accent), online);
+    squareLed (g, { 811.2f, 20.6f, 15.0f, 15.0f }, col (pl.accent), tele.errFlash.load() > 0);
+    squareLed (g, { 861.2f, 20.6f, 15.0f, 15.0f }, red, tele.stallFlash.load() > 0 || state == natcom::kLost);
+    squareLed (g, { 909.4f, 20.6f, 15.0f, 15.0f }, red, ! online);
+    // value readout while a control is being moved, on the metal between the screen and the plate
+    if (hoverText.isNotEmpty()) engrave (g, hoverText.toUpperCase(), 500.0f, 519.0f, 7.4f, 5.4f, kInk);
 }
 
 //==============================================================================
@@ -1451,7 +1362,8 @@ void NatcomContent::stepSpeed (int dir)
 
 NatcomContent::Widget* NatcomContent::hit (Point<float> pt)
 {
-    for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) if (it->r.contains (pt)) return &*it;
+    const auto p = pt.y < 508.0f ? pt.transformedBy (kScreenT.inverted()) : pt;   // the screen is drawn through kScreenT
+    for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) if (it->r.contains (p)) return &*it;
     return nullptr;
 }
 
@@ -1527,7 +1439,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             const int classic = cats.indexOf ("CLASSIC");   // CLASSIC first, then DRUMS, VOCALS ...
             if (classic >= 0) m.addSubMenu (cats[classic], subs[(size_t) classic]);
             for (int c = 0; c < cats.size(); ++c) if (c != classic) m.addSubMenu (cats[c], subs[(size_t) c]);
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (kScreenT).toNearestInt())), [this] (int r) { if (r > 0) { proc.setCurrentProgram (r - 1); proc.updateHostDisplay(); } });
             break;
         }
         case Kind::Gear:
@@ -1535,7 +1447,7 @@ void NatcomContent::mouseDown (const MouseEvent& e)
             PopupMenu m; m.addSectionHeader ("NATCOM DATA DEGRADER");
             m.addItem (1, "Window 75%"); m.addItem (2, "Window 100%"); m.addItem (3, "Window 125%"); m.addItem (4, "Window 150%"); m.addItem (5, "Window 200%"); m.addSeparator();
             for (int i = 0; i < kNumPalettes; ++i) m.addItem (10 + i, String ("Palette: ") + kPalettes[i].name, true, i == proc.paletteIndex.load());
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.toNearestInt())), [this] (int r)
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (w->r.transformedBy (kScreenT).toNearestInt())), [this] (int r)
             {
                 static const float sc[] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
                 if (r >= 1 && r <= 5 && onScaleRequested) onScaleRequested (sc[r - 1]);
